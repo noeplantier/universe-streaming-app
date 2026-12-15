@@ -32,6 +32,7 @@ import GalaxyBackground from '@/components/shared/GalaxyBackground';
 import MemberSelector from '@/components/auth/MemberSelector';
 import PinPad from '@/components/auth/PinPad';
 import { usePinAuth } from '@/contexts/PinAuthContext';
+import { DEMO_MODE, DEMO_PIN } from '@/lib/demo/config';
 import { CINEMA_MANIFESTO } from '@/contexts/GamificationSystem';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -293,6 +294,10 @@ export default function LoginScreen() {
             <Text style={s.footerTxt}>Accès équipe · PIN chiffré · Taux limité</Text>
           </View>
 
+          {DEMO_MODE && (
+            <Text style={s.demoHint}>Mode démo · tous les profils s'ouvrent avec le code {DEMO_PIN}</Text>
+          )}
+
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -476,5 +481,13 @@ const s = StyleSheet.create({
     color: 'rgba(255,255,255,0.16)',
     fontSize: 9.5,
     letterSpacing: 0.4,
+  },
+  demoHint: {
+    color: 'rgba(245,200,66,0.75)',
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textAlign: 'center',
+    marginTop: 10,
+    paddingHorizontal: 24,
   },
 });
