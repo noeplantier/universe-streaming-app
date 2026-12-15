@@ -5,9 +5,8 @@ import { createSeed, type Db, type Row } from './mockData';
 
 const STORAGE_KEY = 'universe_demo_db_v2';
 
-// Mêmes règles que la production : 5 essais, puis blocage de 15 minutes.
-const MAX_ATTEMPTS = 5;
-const LOCK_SECONDS = 15 * 60;
+// Pas de blocage après des essais ratés : en démo, il enfermerait dehors les
+// visiteurs qui ne connaissent pas encore le code.
 const SESSION_SECONDS = 7 * 24 * 3600;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -324,15 +323,7 @@ export function createDemoClient() {
       const index = DEMO_MEMBERS.findIndex(m => m === a.p_display_name);
       if (index < 0) return { success: false, error: 'invalid_credentials' };
 
-      const attempts = base('demo_attempts');
-      let record = attempts.find(r => r.member === a.p_display_name);
-      if (!record) attempts.push((record = { member: a.p_display_name, count: 0, lock_until: 0 }));
-      if (record.lock_until > nowSec()) {
-        return { success: false, error: 'account_locked', lockUntil: record.lock_until };
-      }
-
       if (a.p_pin_hash === await sha256(`${DEMO_PIN}:${DEMO_SALT}`)) {
-        record.count = 0;
         const token = randomToken();
         const expiresAt = nowSec() + SESSION_SECONDS;
         base('demo_sessions').push({
@@ -348,13 +339,7 @@ export function createDemoClient() {
         };
       }
 
-      record.count += 1;
-      if (record.count >= MAX_ATTEMPTS) {
-        record.count = 0;
-        record.lock_until = nowSec() + LOCK_SECONDS;
-        return { success: false, error: 'account_locked', lockUntil: record.lock_until };
-      }
-      return { success: false, error: 'invalid_credentials', attemptsLeft: MAX_ATTEMPTS - record.count };
+      return { success: false, error: 'invalid_credentials' };
     },
 
     verify_session: a => {

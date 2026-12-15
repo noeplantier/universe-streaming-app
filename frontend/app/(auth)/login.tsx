@@ -248,6 +248,16 @@ export default function LoginScreen() {
             />
           </Animated.View>
 
+          {/* Démo : le code est donné ici, au-dessus du clavier, visible sans défiler */}
+          {DEMO_MODE && (
+            <View style={s.demoHintBox}>
+              <Text style={s.demoHintTitle}>MODE DÉMO</Text>
+              <Text style={s.demoHint}>
+                Choisissez un profil, puis tapez le code <Text style={s.demoHintCode}>{DEMO_PIN}</Text>
+              </Text>
+            </View>
+          )}
+
           {/* ── PIN ─────────────────────────────────────────────────────── */}
           <Animated.View style={[s.pinSection, {
             opacity: pinAnim,
@@ -293,10 +303,6 @@ export default function LoginScreen() {
             <Ionicons name="shield-checkmark-outline" size={10} color="rgba(255,255,255,0.18)" />
             <Text style={s.footerTxt}>Accès équipe · PIN chiffré · Taux limité</Text>
           </View>
-
-          {DEMO_MODE && (
-            <Text style={s.demoHint}>Mode démo · tous les profils s'ouvrent avec le code {DEMO_PIN}</Text>
-          )}
 
         </ScrollView>
       </SafeAreaView>
@@ -482,12 +488,32 @@ const s = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 0.4,
   },
+  demoHintBox: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(245,200,66,0.45)',
+    backgroundColor: 'rgba(245,200,66,0.08)',
+  },
+  demoHintTitle: {
+    color: C.gold,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+  },
   demoHint: {
-    color: 'rgba(245,200,66,0.75)',
-    fontSize: 11,
-    letterSpacing: 0.4,
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 13,
     textAlign: 'center',
-    marginTop: 10,
-    paddingHorizontal: 24,
+  },
+  demoHintCode: {
+    color: C.gold,
+    fontWeight: '800',
+    letterSpacing: 2,
   },
 });
