@@ -36,7 +36,7 @@ Activation : `EXPO_PUBLIC_DEMO_MODE=true` (lu au moment du build).
 - Connexion par code PIN identique à la production : même écran, mêmes appels RPC (`get_member_salt`, `authenticate_pin`, `verify_session`, `logout_session`), simulés en mémoire. Tous les profils s'ouvrent avec le code `123456`, affiché sur l'écran de connexion. Pas de blocage après des essais ratés (contrairement à la production), pour ne pas enfermer dehors les visiteurs. Le profil affiché prend le nom du membre connecté.
 - Les données du visiteur (favoris, vus, vidéos aimées ou enregistrées, abonnements) sont fictives et suivent le même modèle de tables que la production.
 - Les modifications restent dans `sessionStorage` et disparaissent à la fermeture de l'onglet.
-- Badge « Mode démo » sur les écrans.
+- Pas de badge permanent : la démo se signale sur l'écran de connexion (code PIN) et lors de l'envoi d'une vidéo (simulé).
 - Back-office de modération : même écran qu'en production (compteurs, onglets En attente / Validé / Rejeté, filtres, analyse de sécurité, validation, rejet avec motif, validation groupée). Il lit et écrit la table `reels` du faux client, jamais Supabase.
 - Rôles : l'équipe (Chassaing, Sharl, BSE, Enzo, Noé) a le rôle `admin` et ouvre le back-office ; Guest (`guest`) et Real (`real`) n'y ont pas accès et reviennent à l'accueil, comme en production.
 - Les 29 vidéos de la file de modération (11 en attente, 12 validées, 6 rejetées) sont fictives : elles respectent les colonnes de la table `reels`, mais ne sont pas les œuvres de la base de production. Pour les remplacer, exporter la table depuis le tableau de bord Supabase et la convertir en données de démonstration, en retirant les identifiants, les motifs de rejet et tout ce qui n'est pas public (le dépôt est public).
@@ -76,7 +76,7 @@ Option B, depuis la racine, avec un compte Netlify connecté (non testée) :
 npx netlify-cli deploy --build --prod
 ```
 
-Après déploiement : vérifier le badge, et qu'aucune requête `supabase` n'apparaît dans l'onglet Réseau.
+Après déploiement : vérifier le message du code PIN sur l'écran de connexion, et qu'aucune requête `supabase` n'apparaît dans l'onglet Réseau.
 
 Retour à la production (mode live) : mettre `EXPO_PUBLIC_DEMO_MODE` à `"false"` dans `netlify.toml`, puis redéployer. Le faux client n'est alors jamais créé : toutes les pages, back-office compris, lisent et écrivent dans Supabase, ce qui suppose un projet actif. Rien d'autre n'est à défaire.
 
