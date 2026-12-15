@@ -35,7 +35,6 @@ import * as SplashScreen from 'expo-splash-screen';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import CustomNavBar from '@/components/CustomNavBar';
-import DemoBadge from '@/components/demo/DemoBadge';
 import { DEMO_MODE } from '@/lib/demo/config';
 import { ReelsUIProvider, useReelsUI } from '@/contexts/ReelsUIContext';
 import { PinAuthProvider, usePinAuth } from '@/contexts/PinAuthContext';
@@ -389,9 +388,6 @@ function AppInner() {
 
       {/* Overlay anti-screenshot — natif uniquement, jamais rendu sur web */}
       <ScreenshotOverlay visible={screenshotVisible} />
-
-      {/* Indicateur discret : visible aussi sur l'écran de connexion */}
-      {DEMO_MODE && <DemoBadge />}
     </>
   );
 }
