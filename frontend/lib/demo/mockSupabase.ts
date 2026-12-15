@@ -2,8 +2,9 @@
 // Aucune requête réseau ; les modifications vivent dans sessionStorage.
 import { DEMO_MEMBERS, DEMO_PIN, DEMO_SALT, DEMO_USER_EMAIL, DEMO_USER_ID, demoRoleOf } from './config';
 import { createSeed, type Db, type Row } from './mockData';
+import { demoStorageUrl } from './media';
 
-const STORAGE_KEY = 'universe_demo_db_v3';
+const STORAGE_KEY = 'universe_demo_db_v4';
 
 // Pas de blocage après des essais ratés : en démo, il enfermerait dehors les
 // visiteurs qui ne connaissent pas encore le code.
@@ -393,6 +394,7 @@ export function createDemoClient() {
         getPublicUrl: (path: string) => ({
           data: {
             publicUrl: uploads.get(`${bucket}/${path}`)
+              ?? demoStorageUrl(path)
               ?? (path.startsWith('http') ? path : `https://picsum.photos/seed/${encodeURIComponent(path)}/600/900`),
           },
         }),

@@ -32,14 +32,18 @@ Un appel contourne le client : l'envoi XHR vers Storage dans `components/create/
 Activation : `EXPO_PUBLIC_DEMO_MODE=true` (lu au moment du build).
 
 - `lib/supabase.ts` remplace le client par un faux client en mémoire ; le vrai n'est pas créé et la clé `anon` n'est pas incluse.
-- `lib/demo/` : configuration, données 100 % fictives, faux client, garde réseau (bloque Supabase, le backend et toute écriture externe).
+- `lib/demo/` : configuration, catalogue réel, données fictives du réseau social, faux client, garde réseau (bloque Supabase, le backend et toute écriture externe).
 - Connexion par code PIN identique à la production : même écran, mêmes appels RPC (`get_member_salt`, `authenticate_pin`, `verify_session`, `logout_session`), simulés en mémoire. Tous les profils s'ouvrent avec le code `123456`, affiché sur l'écran de connexion. Pas de blocage après des essais ratés (contrairement à la production), pour ne pas enfermer dehors les visiteurs. Le profil affiché prend le nom du membre connecté.
 - Les données du visiteur (favoris, vus, vidéos aimées ou enregistrées, abonnements) sont fictives et suivent le même modèle de tables que la production.
 - Les modifications restent dans `sessionStorage` et disparaissent à la fermeture de l'onglet.
 - Pas de badge permanent : la démo se signale sur l'écran de connexion (code PIN) et lors de l'envoi d'une vidéo (simulé).
 - Back-office de modération : même écran qu'en production (compteurs, onglets En attente / Validé / Rejeté, filtres, analyse de sécurité, validation, rejet avec motif, validation groupée). Il lit et écrit la table `reels` du faux client, jamais Supabase.
 - Rôles : l'équipe (Chassaing, Sharl, BSE, Enzo, Noé) a le rôle `admin` et ouvre le back-office ; Guest (`guest`) et Real (`real`) n'y ont pas accès et reviennent à l'accueil, comme en production.
-- Les 29 vidéos de la file de modération (11 en attente, 12 validées, 6 rejetées) sont fictives : elles respectent les colonnes de la table `reels`, mais ne sont pas les œuvres de la base de production. Pour les remplacer, exporter la table depuis le tableau de bord Supabase et la convertir en données de démonstration, en retirant les identifiants, les motifs de rejet et tout ce qui n'est pas public (le dépôt est public).
+- Catalogue réel (`lib/demo/catalogue.ts`) : les 11 œuvres de la table `works` (Puffers, Switch, Guilty, Watched, etc.), les 5 vidéos validées de la table `reels`, les 6 critiques et les 8 genres, copiés depuis la sauvegarde de la base du 05/12/2026. Les valeurs sont celles de la production, y compris les chemins de fichiers (`works/courtmetrage1.jpeg`) : le faux stockage (`lib/demo/media.ts`) les redirige vers `frontend/public/demo/` (affiches WebP, vidéos H.264 576 px, 22 Mo au total). Les écrans n'ont aucun code propre à la démo pour ces médias.
+- Ce qui n'est pas repris, volontairement (le dépôt est public) : comptes et e-mails, avatars, identifiants de production (remplacés par des identifiants neutres), codes PIN, sessions, notifications, vidéos rejetées ou en attente, publications du fil social. Les vidéos de la démo montrent des personnes réelles : à retirer de `public/demo/reels` si leur diffusion publique pose problème.
+- Back-office : il reflète l'état de la base à la date de la sauvegarde, soit 0 vidéo en attente, 5 validées, 0 rejetée. Une vidéo « envoyée » depuis la démo arrive en attente et peut être validée ou rejetée.
+- Réseau social fictif : profils de l'équipe et du réseau, abonnements, professionnels, favoris, historique. Les professionnels ne citent que des œuvres du catalogue.
+- Les vidéos des œuvres (`works.video_url`) pointent vers archive.org (films du domaine public), comme en production.
 - Watchlist, catégorie, post, profil tiers et routes inconnues affichent « Indisponible en mode démo ».
 
 Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été touchée.
@@ -55,7 +59,8 @@ Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été
 | Navigation locale avec la CSP Netlify | Connexion, accueil, recherche, film, social, profil, édition, notifications, réglages, reel, création |
 | Écritures | « J'aime » et envoi de vidéo enregistrés localement, aucune requête Supabase ni hors du site |
 | Garde réseau | POST, PUT et `sendBeacon` externes bloqués |
-| Back-office (démo) | Ouverture depuis le profil et par URL directe ; compteurs 11 / 12 / 6 ; validation, rejet avec motif, onglet Rejeté ; état conservé au rechargement ; 0 requête Supabase ; aucune erreur console |
+| Back-office (démo) | Ouverture par URL directe ; compteurs 0 / 5 / 0 comme dans la base ; onglet Validé avec les 5 vidéos réelles ; envoi simulé puis validation testés sur le faux client ; 0 requête Supabase ; aucune erreur console |
+| Catalogue réel (démo) | 11 œuvres, 3 Puffers, affiches et vidéos présentes dans `public/demo` ; accueil, recherche, fiche film, profil (3 créations) ; aucune donnée de compte ni identifiant de production dans le code ; bundle sans clé ni JWT ; 0 requête Supabase |
 | Back-office, compte Guest | Redirigé vers l'accueil, sans page blanche |
 | Build production avec `AuthProvider` | Réussi ; la clé est utilisée ; le back-office n'a pas été testé contre la vraie base |
 | Publication d'une critique | **Non testée** |
