@@ -1,8 +1,14 @@
 // lib/supabase.ts
+import './demo/networkGuard';
 import { createClient } from '@supabase/supabase-js';
+import { DEMO_MODE } from './demo/config';
+import { createDemoClient } from './demo/mockSupabase';
 
 const SUPABASE_URL  = process.env.EXPO_PUBLIC_SUPABASE_URL  ?? 'https://knrzbdqfflobfjdmqyte.supabase.co';
-const SUPABASE_ANON = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+// Test littéral (et non DEMO_MODE) : le minifieur retire ainsi la clé du bundle de démo.
+const SUPABASE_ANON = process.env.EXPO_PUBLIC_DEMO_MODE === 'true'
+  ? ''
+  : (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage d'auth adapté selon l'environnement
@@ -43,7 +49,7 @@ function makeAuthStorage(): StorageLike {
 // ─────────────────────────────────────────────────────────────────────────────
 // Client Supabase (singleton)
 // ─────────────────────────────────────────────────────────────────────────────
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
+const createRealClient = () => createClient(SUPABASE_URL, SUPABASE_ANON, {
   auth: {
     storage:           makeAuthStorage(),
     persistSession:    true,
@@ -51,6 +57,11 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
     detectSessionInUrl:false,
   },
 });
+
+// En démo, createClient n'est jamais appelé : aucune connexion, aucune requête.
+export const supabase = DEMO_MODE
+  ? (createDemoClient() as unknown as ReturnType<typeof createRealClient>)
+  : createRealClient();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types publics

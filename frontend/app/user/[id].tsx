@@ -1,3 +1,5 @@
+import DemoUnavailable from '@/components/demo/DemoUnavailable';
+import { DEMO_MODE } from '@/lib/demo/config';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Image,
@@ -49,7 +51,7 @@ function StarRating({ rating }: { rating: number }) {
   );
 }
 
-export default function UserProfileScreen() {
+function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user: currentUser } = useAuth();
@@ -380,3 +382,5 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: 'center', paddingVertical: 40, gap: 12 },
   emptyText: { color: COLORS.textTertiary, fontSize: 14 },
 });
+
+export default DEMO_MODE ? DemoUnavailable : UserProfileScreen;

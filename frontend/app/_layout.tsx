@@ -36,6 +36,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '@/lib/supabase';
 import CustomNavBar from '@/components/CustomNavBar';
+import DemoBadge from '@/components/demo/DemoBadge';
+import { DEMO_MODE } from '@/lib/demo/config';
 import { ReelsUIProvider, useReelsUI } from '@/contexts/ReelsUIContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -391,6 +393,8 @@ export default function RootLayout() {
 
         {/* Overlay anti-screenshot — natif uniquement, jamais rendu sur web */}
         <ScreenshotOverlay visible={screenshotVisible} />
+
+        {DEMO_MODE && <DemoBadge />}
 
       </SafeAreaProvider>
     </ReelsUIProvider>

@@ -28,6 +28,7 @@ import { Ionicons }      from '@expo/vector-icons';
 import * as ImagePicker  from 'expo-image-picker';
 import * as Haptics      from 'expo-haptics';
 import { supabase }      from '@/lib/supabase';
+import { DEMO_MODE }     from '@/lib/demo/config';
 
 // ─── expo-video-thumbnails : bonus non-bloquant ───────────────────────────────
 let VideoThumbnails: any = null;
@@ -120,6 +121,12 @@ async function uploadXHR(
   path: string, blob: Blob, mime: string,
   onProgress: (p: number) => void,
 ): Promise<void> {
+  // XHR direct vers Storage, hors du client : en démo le fichier reste local.
+  if (DEMO_MODE) {
+    await supabase.storage.from(BUCKET).upload(path, blob, { contentType: mime });
+    onProgress(100);
+    return;
+  }
   const { data:{ session } } = await supabase.auth.getSession();
   return new Promise((res, rej) => {
     const xhr = new XMLHttpRequest();
@@ -148,8 +155,8 @@ const Banner = memo(function Banner({ visible }: { visible: boolean }) {
       <BlurView intensity={Platform.OS==='ios'?28:18} tint="dark" style={bn.inner}>
         <View style={bn.iconWrap}><Ionicons name="shield-checkmark" size={18} color={C.amber}/></View>
         <View style={{flex:1}}>
-          <Text style={bn.title}>Vidéo soumise à l'équipe Universe</Text>
-          <Text style={bn.body}>Tu seras notifié dès qu'elle sera approuvée et visible dans les Reels.</Text>
+          <Text style={bn.title}>{DEMO_MODE ? 'Envoi simulé (mode démo)' : "Vidéo soumise à l'équipe Universe"}</Text>
+          <Text style={bn.body}>{DEMO_MODE ? "Aucun fichier n'a quitté ton navigateur." : "Tu seras notifié dès qu'elle sera approuvée et visible dans les Reels."}</Text>
         </View>
       </BlurView>
     </Animated.View>
@@ -710,8 +717,9 @@ const VideoTab = memo(function VideoTab() {
             <View style={s.infoBox}>
               <Ionicons name="shield-checkmark-outline" size={14} color={C.amber}/>
               <Text style={s.infoTxt}>
-                Ta vidéo sera transmise à l'équipe Universe (backoffice) dès soumission.
-                Tu seras notifié de la décision de modération.
+                {DEMO_MODE
+                  ? "Mode démo : l'envoi est simulé, ta vidéo reste dans ton navigateur."
+                  : "Ta vidéo sera transmise à l'équipe Universe (backoffice) dès soumission. Tu seras notifié de la décision de modération."}
               </Text>
             </View>
           )}

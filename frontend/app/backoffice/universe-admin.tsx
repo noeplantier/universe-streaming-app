@@ -1,3 +1,5 @@
+import DemoUnavailable from '@/components/demo/DemoUnavailable';
+import { DEMO_MODE } from '@/lib/demo/config';
 import React, {
     memo, useCallback, useEffect, useMemo, useRef, useState,
   } from 'react';
@@ -1288,7 +1290,7 @@ import React, {
   // ─────────────────────────────────────────────────────────────────────────────
   // MAIN SCREEN
   // ─────────────────────────────────────────────────────────────────────────────
-  export default function UniverseAdminScreen() {
+  function UniverseAdminScreen() {
     const router = useRouter();
   
     const [moderatorId, setModeratorId] = useState('');
@@ -1564,3 +1566,5 @@ import React, {
     title:  {color:C.white,fontSize:18,fontWeight:'900',letterSpacing:-0.4},
     sub:    {color:C.muted,fontSize:11,marginTop:2},
   });
+
+export default DEMO_MODE ? DemoUnavailable : UniverseAdminScreen;

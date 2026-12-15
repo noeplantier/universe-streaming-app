@@ -16,6 +16,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 // Assurez-vous d'adapter ces imports dans votre fichier `lib/supabaseReels`
 import { fetchEpisodeById, updateEpisodeLikes } from '@/lib/supabaseReels';
+import { supabase } from '@/lib/supabase';
+import { DEMO_MODE } from '@/lib/demo/config';
 import GalaxyBackground from '@/components/shared/GalaxyBackground';
 
 const { width: W, height: H } = Dimensions.get('window');
@@ -160,7 +162,10 @@ export default function ReelDetailScreen() {
     setLoading(true); setError(false);
     try {
       // API d'adaptation : fetchEpisodeById doit maintenant retourner un ReelData
-      const r = await fetchEpisodeById(id) as any as ReelData;
+      // En démo, lire la ligne `reels` : c'est la forme qu'attend cet écran.
+      const r = (DEMO_MODE
+        ? (await supabase.from('reels').select('*').eq('id', id).maybeSingle()).data
+        : await fetchEpisodeById(id)) as any as ReelData;
       if (!r) throw new Error('not found');
       setReel(r);
       setLocalLikes(r.likes_count || 0);

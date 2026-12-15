@@ -2,7 +2,8 @@
   base = "frontend"
   command = "npx expo export -p web"
   publish = "dist"
-  environment = { NODE_VERSION = "20" }
+  # Mode démo : données fictives, aucun appel Supabase. "false" pour revenir à la production.
+  environment = { NODE_VERSION = "20", EXPO_PUBLIC_DEMO_MODE = "true" }
 
 [[redirects]]
   from = "/*"

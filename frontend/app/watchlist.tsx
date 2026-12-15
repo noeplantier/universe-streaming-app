@@ -1,3 +1,5 @@
+import DemoUnavailable from '@/components/demo/DemoUnavailable';
+import { DEMO_MODE } from '@/lib/demo/config';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, Image,
@@ -20,7 +22,7 @@ function formatDuration(min: number) {
   return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60 > 0 ? `${min % 60}m` : ''}`;
 }
 
-export default function WatchlistScreen() {
+function WatchlistScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const [films, setFilms] = useState<Film[]>([]);
@@ -151,3 +153,5 @@ const styles = StyleSheet.create({
   discoverBtnGrad: { borderRadius: RADIUS.full, paddingHorizontal: 24, paddingVertical: 12 },
   discoverBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
 });
+
+export default DEMO_MODE ? DemoUnavailable : WatchlistScreen;
