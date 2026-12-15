@@ -33,7 +33,7 @@ Activation : `EXPO_PUBLIC_DEMO_MODE=true` (lu au moment du build).
 
 - `lib/supabase.ts` remplace le client par un faux client en mémoire ; le vrai n'est pas créé et la clé `anon` n'est pas incluse.
 - `lib/demo/` : configuration, données 100 % fictives, faux client, garde réseau (bloque Supabase, le backend et toute écriture externe).
-- Connexion par code PIN identique à la production : même écran, mêmes appels RPC (`get_member_salt`, `authenticate_pin`, `verify_session`, `logout_session`), simulés en mémoire. Tous les profils s'ouvrent avec le code `123456`, affiché sur l'écran de connexion. Règles reprises : 5 essais, puis blocage de 15 minutes. Le profil affiché prend le nom du membre connecté.
+- Connexion par code PIN identique à la production : même écran, mêmes appels RPC (`get_member_salt`, `authenticate_pin`, `verify_session`, `logout_session`), simulés en mémoire. Tous les profils s'ouvrent avec le code `123456`, affiché sur l'écran de connexion. Pas de blocage après des essais ratés (contrairement à la production), pour ne pas enfermer dehors les visiteurs. Le profil affiché prend le nom du membre connecté.
 - Les données du visiteur (favoris, vus, vidéos aimées ou enregistrées, abonnements) sont fictives et suivent le même modèle de tables que la production.
 - Les modifications restent dans `sessionStorage` et disparaissent à la fermeture de l'onglet.
 - Badge « Mode démo » sur les écrans.
@@ -48,7 +48,7 @@ Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été
 | Build web démo (Node 20), code actuel de `main` | Réussi ; ni la clé de test ni la clé de secours codée en dur ne sont dans le bundle |
 | Build web production, code actuel de `main` | Réussi ; la clé est bien utilisée en production |
 | `tsc --noEmit` | 170 erreurs au total (code existant) ; aucune dans les fichiers touchés |
-| Connexion | Mauvais code refusé, 5e essai bloqué, bon code accepté, session conservée au rechargement |
+| Connexion | Mauvais code refusé (sans blocage), bon code accepté, session conservée au rechargement ; vérifié aussi sur le site en ligne |
 | Navigation locale avec la CSP Netlify | Connexion, accueil, recherche, film, social, profil, édition, notifications, réglages, reel, création |
 | Écritures | « J'aime » et envoi de vidéo enregistrés localement, aucune requête Supabase ni hors du site |
 | Garde réseau | POST, PUT et `sendBeacon` externes bloqués |
