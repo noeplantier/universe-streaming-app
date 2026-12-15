@@ -4,11 +4,14 @@ import { createClient } from '@supabase/supabase-js';
 import { DEMO_MODE } from './demo/config';
 import { createDemoClient } from './demo/mockSupabase';
 
-const SUPABASE_URL  = process.env.EXPO_PUBLIC_SUPABASE_URL  ?? 'https://knrzbdqfflobfjdmqyte.supabase.co';
-// Test littéral (et non DEMO_MODE) : le minifieur retire ainsi la clé du bundle de démo.
-const SUPABASE_ANON = process.env.EXPO_PUBLIC_DEMO_MODE === 'true'
-  ? ''
-  : (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '');
+// Repli en dur sur la même clé anon publique que .env — sans ça, un build qui
+// ne charge pas .env (ex: Run depuis Xcode directement, sans passer par les
+// commandes `expo`) plante au démarrage avec "supabaseKey is required.".
+// C'est la clé anon (publique, protégée par RLS), pas un secret — même niveau
+// de sensibilité que l'URL déjà en dur juste au-dessus.
+export const SUPABASE_URL  = process.env.EXPO_PUBLIC_SUPABASE_URL  ?? 'https://knrzbdqfflobfjdmqyte.supabase.co';
+export const SUPABASE_ANON = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
+  ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtucnpiZHFmZmxvYmZqZG1xeXRlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUxOTIyMzgsImV4cCI6MjA5MDc2ODIzOH0.YWgxA9JKukqsBfuy0VXX4Ku_CHF3U6Wlh9t6qnOrRrg';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage d'auth adapté selon l'environnement
@@ -54,8 +57,9 @@ const createRealClient = () => createClient(SUPABASE_URL, SUPABASE_ANON, {
     storage:           makeAuthStorage(),
     persistSession:    true,
     autoRefreshToken:  true,
-    detectSessionInUrl:false,
+    detectSessionInUrl:true,
   },
+ 
 });
 
 // En démo, createClient n'est jamais appelé : aucune connexion, aucune requête.

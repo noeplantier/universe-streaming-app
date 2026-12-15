@@ -1,22 +1,12 @@
-/**
- * app/(tabs)/profile.tsx — UNIVERSE v2
- *
- * ✦ Header dynamique branché sur GamificationSystem (xpToLevel + TITLES)
- * ✦ Avatar cliquable → édition implicite (caméra overlay, no edit button)
- * ✦ Header plus aéré : avatar 90px, level section proéminente, spacing ++
- * ✦ getDeviceId() — ZERO supabase.auth.*
- * ✦ gamiProfile rechargé à chaque useFocusEffect
- */
 import React, {
   memo, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
   Animated, Dimensions, Easing, Image, Linking, Modal, Platform,
-  Pressable, RefreshControl, ScrollView, StyleSheet,
+  RefreshControl, ScrollView, StyleSheet,
   Text, TextInput, TouchableOpacity, View, FlatList,
 } from 'react-native';
 import { LinearGradient }              from 'expo-linear-gradient';
-import { BlurView }                    from 'expo-blur';
 import { Ionicons }                    from '@expo/vector-icons';
 import { useRouter, useFocusEffect }   from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,6 +17,8 @@ import { getDeviceId }                 from '@/services/api';
 import {
   xpToLevel, TITLES, resolveImg as resolveImgGami,
   type GamiProfile, type Work,
+  useGamification, useDailyQuests,
+  XPFloat, XPBar as GamiXPBar, LevelUpCelebration, DailyQuestsPanel,
 } from '@/contexts/GamificationSystem';
 
 const { width: SW } = Dimensions.get('window');
@@ -44,6 +36,30 @@ const C = {
   ring:'rgba(255,255,255,0.22)',
 } as const;
 
+// ─── Gamification badge constants (identiques à search.tsx) ──────────────────
+const SECTIONS = [
+  { label:'Galaxie XP', icon:'planet-outline'   as const },
+  { label:'Cosmos',     icon:'infinite-outline' as const },
+];
+const FOMO = [
+  "Tu es à quelques XP du prochain niveau — continue.",
+  "Ton streak reste ton meilleur atout.",
+  "Une critique = 50 XP. C'est maintenant ou jamais.",
+  "Chaque film visionné = +20 XP directs.",
+  "3 minutes d'action = XP garantis.",
+  "Chaque défi terminé = badge en approche.",
+];
+function levelIcon(lvl: number): keyof typeof Ionicons.glyphMap {
+  if (lvl >= 9) return 'planet';
+  if (lvl >= 7) return 'star';
+  if (lvl >= 5) return 'flash';
+  if (lvl >= 3) return 'compass-outline';
+  return 'film-outline';
+}
+let _Hp: any = null;
+if (Platform.OS !== 'web') { try { _Hp = require('expo-haptics'); } catch {} }
+function hL() { _Hp?.impactAsync?.(_Hp.ImpactFeedbackStyle?.Light).catch(() => {}); }
+
 const H_PAD = 20;
 const CARD_W = 124, CARD_H = 185;
 const REEL_W = 156, REEL_H = 220;
@@ -52,11 +68,6 @@ const GRID_GAP = 10;
 const GRID_COL = (SW - 32 - GRID_GAP) / 2;
 const WORK_COLS = 'id,title,category,genre,year,likes,image,is_original,duration,director';
 
-// Valeur par défaut GamiProfile (avant fetch)
-const DEFAULT_GAMI: GamiProfile = {
-  xp:0, level:1, title:TITLES[0], streak_days:0,
-  xpToNext:100, xpInLevel:0, pct:0, contribution_score:0,
-};
 
 // ─── GENRE META ───────────────────────────────────────────────────────────────
 const GENRE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -82,16 +93,18 @@ const ROLE_LABELS: Record<string,string> = {
 interface LocalWork { id:number;title:string;category:string;genre:string;year:number;likes:number;image:string|null;is_original:boolean;duration:number|null;director:string|null }
 interface UserReel { id:string;video_url:string;thumbnail_url:string|null;title:string|null;genre:string|null;duration:number|null;status:'pending'|'approved'|'rejected';likes_count:number;views_count:number;created_at:string }
 interface ReviewItem { id:string;content:string;rating:number;likes:number;film:{id:string;title:string;genre:string} }
-interface ProfileData { display_name:string;username:string;bio:string;role:string;location:string;avatar_url:string;website:string;is_pro:boolean;is_industry_contact:boolean;specialties:string[];festivals:string[];open_to:string[];notable_works:any[];equipment:string;social_instagram:string;social_vimeo:string;social_youtube:string;social_imdb:string }
+interface VeloceItem { id:string;title:string|null;thumbnail_url:string|null;video_url:string;likes_count:number;views_count:number;genre:string|null }
+interface ProfileData { display_name:string;username:string;bio:string;role:string;location:string;avatar_url:string;website:string;is_pro:boolean;is_industry_contact:boolean;specialties:string[];open_to:string[];notable_works:any[];equipment:string;social_instagram:string;social_vimeo:string;social_youtube:string;social_imdb:string;films_seen_count:number;following_count:number }
 interface Badge { id:string;label:string;icon:keyof typeof Ionicons.glyphMap;earned:boolean;pts:number;desc:string }
 interface GamiStats { watchCount:number;critiqueCount:number;favCount:number;isNight:boolean;streak:number }
 type GridTab   = 0|1|2;
-type ModalType = 'favorites'|'reviews'|'watched'|'recs'|'creations';
+type ModalType = 'favorites'|'reviews'|'watched'|'recs'|'creations'|'likedVeloces'|'savedVeloces';
 
 const EMPTY_PROFILE: ProfileData = {
   display_name:'',username:'',bio:'',role:'creator',location:'',avatar_url:'',website:'',
-  is_pro:false,is_industry_contact:false,specialties:[],festivals:[],open_to:[],
+  is_pro:false,is_industry_contact:false,specialties:[],open_to:[],
   notable_works:[],equipment:'',social_instagram:'',social_vimeo:'',social_youtube:'',social_imdb:'',
+  films_seen_count:0,following_count:0,
 };
 
 // ─── MAPPERS ──────────────────────────────────────────────────────────────────
@@ -99,10 +112,11 @@ const mapProfile = (r:any): ProfileData => ({
   display_name:r?.display_name??'',username:r?.username??'',bio:r?.bio??'',role:r?.role??'creator',
   location:r?.location??'',avatar_url:r?.avatar_url??'',website:r?.website??'',
   is_pro:r?.is_pro??false,is_industry_contact:r?.is_industry_contact??false,
-  specialties:Array.isArray(r?.specialties)?r.specialties:[],festivals:Array.isArray(r?.festivals)?r.festivals:[],
+  specialties:Array.isArray(r?.specialties)?r.specialties:[],
   open_to:Array.isArray(r?.open_to)?r.open_to:[],notable_works:Array.isArray(r?.notable_works)?r.notable_works:[],
   equipment:r?.equipment??'',social_instagram:r?.social_instagram??'',
   social_vimeo:r?.social_vimeo??'',social_youtube:r?.social_youtube??'',social_imdb:r?.social_imdb??'',
+  films_seen_count:Number(r?.films_seen_count)||0,following_count:Number(r?.following_count)||0,
 });
 const mapWork   = (r:any): LocalWork => ({
   id:Number(r?.id)||0,title:r?.title??'',category:r?.category??'',genre:r?.genre??'',
@@ -115,6 +129,11 @@ const mapReel   = (r:any): UserReel => ({
   status:(['pending','approved','rejected'].includes(r?.status)?r.status:'pending') as any,
   likes_count:Number(r?.likes_count)||0,views_count:Number(r?.views_count)||0,
   created_at:r?.created_at??new Date().toISOString(),
+});
+const mapVeloce = (r:any): VeloceItem => ({
+  id:String(r?.id??''),title:r?.title??null,thumbnail_url:r?.thumbnail_url??null,
+  video_url:r?.video_url??'',likes_count:Number(r?.likes_count)||0,
+  views_count:Number(r?.views_count)||0,genre:r?.genre??null,
 });
 const mapReview = (r:any): ReviewItem => ({
   id:String(r?.id??''),content:String(r?.content??r?.contenu??''),
@@ -197,11 +216,6 @@ function useGalaxyTap() {
   const fire=useCallback(()=>{ring.setValue(0.25);ringOp.setValue(0.85);glow.setValue(1);Animated.parallel([Animated.timing(ring,{toValue:2.4,duration:500,easing:Easing.out(Easing.cubic),useNativeDriver:true}),Animated.timing(ringOp,{toValue:0,duration:500,useNativeDriver:true}),Animated.timing(glow,{toValue:0,duration:600,useNativeDriver:false})]).start();},[]);
   return{fire,ring,ringOp,glow};
 }
-function useMeteorTap() {
-  const prog=useRef(new Animated.Value(0)).current,op=useRef(new Animated.Value(0)).current;
-  const fire=useCallback(()=>{prog.setValue(0);op.setValue(1);Animated.parallel([Animated.timing(prog,{toValue:1,duration:480,easing:Easing.out(Easing.quad),useNativeDriver:true}),Animated.sequence([Animated.delay(280),Animated.timing(op,{toValue:0,duration:200,useNativeDriver:true})])]).start();},[]);
-  return{fire,prog,op};
-}
 
 // ─── MICRO UI ─────────────────────────────────────────────────────────────────
 const Shimmer = memo(({w,h,r=8}:{w:number;h:number;r?:number}) => {
@@ -240,31 +254,24 @@ const Empty = memo(({icon,text,sub}:{icon:keyof typeof Ionicons.glyphMap;text:st
 //   Avatar tap → édition implicite (pas de bouton edit dans la top bar)
 // ════════════════════════════════════════════════════════════════════════════
 const AVATAR_SIZE = 90;
-const RING_SIZE   = AVATAR_SIZE 
+const RING_SIZE   = AVATAR_SIZE;
 
 const ProfileHeader = memo(function ProfileHeader({
-  profile, filmCount, critiqueCount, reelCount,
-  gamiProfile,
-  unreadNotifs, streak,
-  onAvatarEdit, onAdmin, onNotifs, onSettings,
+  profile, filmCount, critiqueCount, reelCount, followersCount,
+  gamiProfile, showLevel,
+  streak,
+  onAvatarEdit, onAdmin, onSettings,
 }:{
-  profile:ProfileData; filmCount:number; critiqueCount:number; reelCount:number;
-  gamiProfile:GamiProfile;
-  unreadNotifs:number; streak:number;
-  onAvatarEdit:()=>void; onAdmin:()=>void; onNotifs:()=>void; onSettings:()=>void;
+  profile:ProfileData; filmCount:number; critiqueCount:number; reelCount:number; followersCount:number;
+  gamiProfile:GamiProfile; showLevel:boolean;
+  streak:number;
+  onAvatarEdit:()=>void; onAdmin:()=>void; onSettings:()=>void;
 }) {
-  const [imgErr,  setImgErr]  = useState(false);
-  const [bioOpen, setBioOpen] = useState(false);
-  const barAnim   = useRef(new Animated.Value(0)).current;
-  const glowAnim  = useRef(new Animated.Value(0.30)).current;
-  const ringAnim  = useRef(new Animated.Value(1)).current;
+  const [imgErr, setImgErr] = useState(false);
+  const glowAnim = useRef(new Animated.Value(0.30)).current;
+  const ringAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(()=>setImgErr(false),[profile.avatar_url]);
-
-  // Barre XP → animée à chaque mise à jour gamiProfile
-  useEffect(()=>{
-    Animated.timing(barAnim,{toValue:gamiProfile.pct,duration:1200,useNativeDriver:false,easing:Easing.out(Easing.exp)}).start();
-  },[gamiProfile.pct]);
 
   useEffect(()=>{
     const gl = Animated.loop(Animated.sequence([
@@ -279,21 +286,29 @@ const ProfileHeader = memo(function ProfileHeader({
     return()=>{gl.stop();rg.stop();};
   },[]);
 
-  // Pré-calcul strings (perf)
-  const dn    = profile.display_name || profile.username || 'Cinéphile';
-  const init  = dn.trim().split(/\s+/).map(n=>n[0]).join('').toUpperCase().slice(0,2);
+  // ★ PREMIUM UX: Pré-calcul strings + gradient avatar ring
+  const cleanUsername = /^user_[0-9a-f-]{8,}$/i.test(profile.username??'') ? '' : (profile.username??'');
+  const dn    = profile.display_name || cleanUsername || '';
+  const init  = (dn||'?').trim().split(/\s+/).filter(Boolean).map((n:string)=>n[0]||'').join('').toUpperCase().slice(0,2)||'?';
   const links = useMemo(()=>[
     {k:'ig',icon:'logo-instagram' as const,url:profile.social_instagram,label:'Instagram'},
     {k:'vi',icon:'videocam-outline' as const,url:profile.social_vimeo,label:'Vimeo'},
     {k:'yt',icon:'logo-youtube' as const,url:profile.social_youtube,label:'YouTube'},
     {k:'ws',icon:'globe-outline' as const,url:profile.website,label:'Portfolio'},
   ].filter(l=>!!l.url),[profile.social_instagram,profile.social_vimeo,profile.social_youtube,profile.website]);
+  
+  // ★ Premium: Gradient ring color based on level
+  const ringGradient = useMemo(()=>{
+    const l = gamiProfile.level;
+    if(l>=9) return ['#F5C842','#E6B830'];
+    if(l>=7) return ['#C084FC','#A855F7'];
+    if(l>=5) return ['#5A96E6','#3B82F6'];
+    return ['rgba(255,255,255,0.3)','rgba(255,255,255,0.1)'];
+  },[gamiProfile.level]);
 
-  // Interpolations
-  const barW      = barAnim.interpolate({inputRange:[0,1],outputRange:['0%','100%']});
   const ringScale = ringAnim;
 
-  // Couleur accent par niveau
+  // Couleur accent par niveau (GamificationSystem)
   const levelColor = useMemo(()=>{
     const l = gamiProfile.level;
     if(l>=9)return C.gold;
@@ -302,14 +317,30 @@ const ProfileHeader = memo(function ProfileHeader({
     return C.mid;
   },[gamiProfile.level]);
 
-  const notifBadge = unreadNotifs > 9 ? '9+' : String(unreadNotifs);
-  const lvlStr     = String(gamiProfile.level);
-  const xpStr      = gamiProfile.xp.toLocaleString('fr-FR');
-  const nextStr    = `encore ${gamiProfile.xpToNext.toLocaleString('fr-FR')} XP → Niv.${gamiProfile.level + 1}`;
+  // ★ Premium: Bio preview with ellipsis
+  const bioPreview = useMemo(()=>{
+    if(!profile.bio) return null;
+    return profile.bio.length > 80 ? profile.bio.slice(0,80)+'…' : profile.bio;
+  },[profile.bio]);
+
+  // Sub-line: role and/or location
+  const subLine = useMemo(()=>{
+    const role = ROLE_LABELS[profile.role] ?? 'Cinéaste';
+    if(profile.location) return `${role} · ${profile.location}`;
+    return role;
+  },[profile.role, profile.location]);
 
   return (
-    <View>
-      {/* ── Top bar : UNIVERSE · role · [admin | notifs | settings] ── */}
+    <View style={ph.root}>
+      {/* ★ Premium: Subtle gradient overlay at top */}
+      <LinearGradient
+        colors={['rgba(90,150,230,0.06)','transparent']}
+        style={StyleSheet.absoluteFillObject}
+        start={{x:0,y:0}} end={{x:0,y:0.4}}
+        pointerEvents="none"
+      />
+      
+      {/* ── Top bar : UNIVERSE · role · [backoffice | settings] ── */}
       <View style={ph.topBar}>
         <View style={ph.topLeft}>
           <Text style={ph.brand}>UNIVERSE</Text>
@@ -317,56 +348,45 @@ const ProfileHeader = memo(function ProfileHeader({
           <Text style={ph.roleChip}>{ROLE_LABELS[profile.role] ?? 'Cinéaste'}</Text>
         </View>
         <View style={ph.actions}>
-          <TouchableOpacity style={ph.btn} onPress={onAdmin}>
-            <Ionicons name="eye-outline" size={16} color={C.offWhite}/>
+          <TouchableOpacity style={ph.btnBackoffice} onPress={onAdmin} activeOpacity={0.80}>
+            <Ionicons name="shield-checkmark-outline" size={16} color={C.blue}/>
           </TouchableOpacity>
-          <TouchableOpacity style={ph.btn} onPress={onNotifs}>
-            <Ionicons name="notifications-outline" size={17} color={C.offWhite}/>
-            {unreadNotifs>0&&<View style={ph.notifDot}><Text style={ph.notifTxt}>{notifBadge}</Text></View>}
-          </TouchableOpacity>
-          <TouchableOpacity style={ph.btn} onPress={onSettings}>
-            <Ionicons name="settings-outline" size={16} color={C.offWhite}/>
+          <TouchableOpacity style={ph.btn} onPress={onSettings} activeOpacity={0.80}>
+            <Ionicons name="settings-outline" size={16} color={C.mid}/>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* ── Identité : avatar + infos ── */}
+      {/* ── Identité : avatar + infos principales — hauteur fixe ── */}
       <View style={ph.identRow}>
         {/* Avatar — tap implicite → édition */}
         <TouchableOpacity onPress={onAvatarEdit} activeOpacity={0.82} style={{flexShrink:0}}>
           <View style={{position:'relative',width:RING_SIZE,height:RING_SIZE,alignItems:'center',justifyContent:'center'}}>
-        {/* Ring pulsant */}
-        <Animated.View style={[ph.ring,{
-          borderColor:`${levelColor}55`,
-          transform:[{scale:ringScale}],
-          opacity:glowAnim,
-        }]}/>
-        {/* Avatar image / fallback */}
-        {profile.avatar_url&&!imgErr
-          ? <Image
-          source={{uri:profile.avatar_url}}
-          style={ph.avatar}
-          resizeMode="cover"
-          onError={()=>setImgErr(true)}
-            />
-          : <View style={[ph.avatar,ph.avatarFb]}>
-          <Text style={ph.avatarInit}>{init}</Text>
-            </View>
-        }
-          
-            {/* Badge niveau réel */}
-            <View style={[ph.lvlBadge,{borderColor:`${levelColor}60`,backgroundColor:C.navyDark}]}>
-              <Text style={[ph.lvlTxt,{color:levelColor}]}>{lvlStr}</Text>
-            </View>
-            {/* Badge PRO */}
+            {/* ★ Premium: Gradient ring pulsant */}
+            <Animated.View style={[ph.ring,{
+              borderColor:`${levelColor}55`,
+              transform:[{scale:ringScale}],
+              opacity:glowAnim,
+            }]}>
+              <LinearGradient
+                colors={ringGradient}
+                style={StyleSheet.absoluteFillObject}
+                start={{x:0,y:0}} end={{x:1,y:1}}
+              />
+            </Animated.View>
+            {/* Avatar image / fallback */}
+            {profile.avatar_url&&!imgErr
+              ? <Image source={{uri:profile.avatar_url}} style={ph.avatar} resizeMode="cover" onError={()=>setImgErr(true)}/>
+              : <View style={[ph.avatar,ph.avatarFb]}><Text style={ph.avatarInit}>{init}</Text></View>
+            }
+            {/* Badge PRO — seul badge sur l'avatar désormais */}
             {profile.is_pro&&<View style={ph.proBadge}><Text style={ph.proBadgeTxt}>PRO</Text></View>}
           </View>
         </TouchableOpacity>
 
-        {/* Infos identité */}
+        {/* Infos identité — chaque ligne réserve une hauteur fixe, qu'elle ait du contenu ou non */}
         <View style={ph.infoCol}>
-          {/* Nom */}
-          <View style={{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap',marginBottom:2}}>
+          <View style={ph.nameRow}>
             <Text style={ph.name} numberOfLines={1}>{dn}</Text>
             {profile.is_industry_contact&&<View style={ph.indBadge}><Text style={ph.indTxt}>INDUSTRIE</Text></View>}
             {streak>=3&&<View style={ph.streakBadge}>
@@ -375,108 +395,79 @@ const ProfileHeader = memo(function ProfileHeader({
             </View>}
           </View>
 
-          {/* Username + location */}
-          {(profile.username||profile.location)&&<View style={{flexDirection:'row',alignItems:'center',gap:4,marginBottom:8}}>
-            {profile.location&&<Ionicons name="location-outline" size={10} color={C.muted}/>}
-            <Text style={ph.sub} numberOfLines={1}>{[profile.username&&`@${profile.username}`,profile.location].filter(Boolean).join(' · ')}</Text>
-          </View>}
+          <View style={ph.subLine}>
+            {!!subLine&&<Text style={ph.sub} numberOfLines={1}>{subLine}</Text>}
+          </View>
 
-          {/* ── Niveau + barre XP (GamificationSystem) ── */}
-          <View style={{gap:5,marginTop:2}}>
-            <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
-              <View style={{paddingHorizontal:7,paddingVertical:2.5,borderRadius:7,borderWidth:StyleSheet.hairlineWidth,borderColor:`${levelColor}45`,backgroundColor:`${levelColor}12`}}>
-                <Text style={{color:levelColor,fontSize:10,fontWeight:'800',letterSpacing:0.3}}>NIV.{lvlStr}</Text>
+          {/* Stats principales + réseaux (icônes fixes) sur une seule ligne */}
+          <View style={ph.statsRow}>
+            <Text style={ph.statTxt}><Text style={ph.statNum}>{reelCount}</Text> Créations</Text>
+            <Text style={ph.statTxt}>·</Text>
+            <Text style={ph.statTxt}><Text style={ph.statNum}>{followersCount}</Text> Abonnés</Text>
+            {links.length>0&&(
+              <View style={ph.socialRow}>
+                {links.map(l=>(
+                  <TouchableOpacity key={l.k} style={ph.socialIcon} onPress={()=>Linking.openURL(l.url!).catch(()=>{})} activeOpacity={0.78}>
+                    <Ionicons name={l.icon} size={11} color={C.mid}/>
+                  </TouchableOpacity>
+                ))}
               </View>
-              <Text style={{color:C.offWhite,fontSize:11,fontWeight:'700',flex:1,letterSpacing:-0.2}} numberOfLines={1}>{gamiProfile.title}</Text>
-              <View style={{flexDirection:'row',alignItems:'center',gap:2}}>
-                <Ionicons name="flash" size={9} color={C.gold}/>
-                <Text style={{color:C.muted,fontSize:9,fontWeight:'600'}}>{xpStr}</Text>
-              </View>
-            </View>
-            <View style={ph.xpTrack}>
-              <Animated.View style={[ph.xpFill,{width:barW,backgroundColor:levelColor}]}/>
-            </View>
-            {gamiProfile.level<10&&<Text style={ph.xpNext}>{nextStr}</Text>}
+            )}
+          </View>
+
+          <View style={ph.bioLine}>
+            {!!bioPreview&&<Text style={ph.bio} numberOfLines={1}>{bioPreview}</Text>}
           </View>
         </View>
+
+     
       </View>
-
-      {/* ── Bio ── */}
-      {!!profile.bio&&(
-        <Pressable onPress={()=>setBioOpen(v=>!v)} style={{paddingHorizontal:H_PAD,marginBottom:10}}>
-          <Text style={ph.bio} numberOfLines={bioOpen?undefined:2}>{profile.bio}</Text>
-          {profile.bio.length>90&&<Text style={ph.bioMore}>{bioOpen?'Moins ↑':'Suite ↓'}</Text>}
-        </Pressable>
-      )}
-
-      {/* ── Socials ── */}
-      {links.length>0&&(
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{paddingHorizontal:H_PAD,gap:7,paddingBottom:14}}>
-          {links.map(l=>(
-            <TouchableOpacity key={l.k} style={ph.socialBtn} onPress={()=>Linking.openURL(l.url!).catch(()=>{})} activeOpacity={0.78}>
-              <BlurView intensity={Platform.OS==='ios'?12:8} tint="dark" style={StyleSheet.absoluteFill}/>
-              <Ionicons name={l.icon} size={13} color={C.offWhite}/>
-              <Text style={ph.socialTxt}>{l.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      )}
     </View>
   );
 });
 
-const ph = StyleSheet.create({
-  // Top bar
+  const ph = StyleSheet.create({
+  root:       {position:'relative',overflow:'hidden'},
+  // Top bar — UX/UI identique aux icônes pro/notifications de social.tsx
   topBar:     {flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingHorizontal:H_PAD,paddingTop:6,paddingBottom:12},
   topLeft:    {flexDirection:'row',alignItems:'center',gap:5},
   brand:      {color:C.muted,fontSize:8,fontWeight:'900',letterSpacing:2.5,textTransform:'uppercase'},
   dot:        {width:2,height:8,backgroundColor:C.faint,borderRadius:1},
   roleChip:   {color:C.muted,fontSize:9,fontWeight:'600',letterSpacing:0.3},
-  actions:    {flexDirection:'row',gap:5},
-  btn:        {width:32,height:32,borderRadius:16,alignItems:'center',justifyContent:'center',backgroundColor:C.navyLow,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border},
-  notifDot:   {position:'absolute',top:3,right:3,minWidth:12,height:12,borderRadius:6,backgroundColor:C.white,alignItems:'center',justifyContent:'center',paddingHorizontal:2},
-  notifTxt:   {color:C.navyDark,fontSize:6.5,fontWeight:'900'},
-  // Identity row
-  identRow:   {flexDirection:'row',alignItems:'flex-start',paddingHorizontal:H_PAD,marginBottom:16,gap:16},
+  actions:    {flexDirection:'row',gap:7},
+  btn:        {width:36,height:36,borderRadius:18,backgroundColor:C.faint,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border,alignItems:'center',justifyContent:'center',position:'relative'},
+  btnBackoffice:{width:36,height:36,borderRadius:18,backgroundColor:'rgba(90,150,230,0.10)',borderWidth:StyleSheet.hairlineWidth,borderColor:'rgba(90,150,230,0.25)',alignItems:'center',justifyContent:'center',position:'relative'},
+  // Identity row — hauteur fixe (gouvernée par l'avatar 90px), relative pour ancrer le badge niveau
+  identRow:   {position:'relative',flexDirection:'row',alignItems:'flex-start',paddingHorizontal:H_PAD,marginBottom:14,gap:16},
   // Avatar
-  ring:       {position:'absolute',top:0,left:0,right:0,bottom:0,width:RING_SIZE,height:RING_SIZE,borderRadius:RING_SIZE/2,borderWidth:1.5},
+  ring:       {position:'absolute',top:0,left:0,right:0,bottom:0,width:RING_SIZE,height:RING_SIZE,borderRadius:RING_SIZE/2,borderWidth:1.5,overflow:'hidden'},
   avatar:     {width:AVATAR_SIZE,height:AVATAR_SIZE,borderRadius:AVATAR_SIZE/2,backgroundColor:C.navyMid},
   avatarFb:   {alignItems:'center',justifyContent:'center'},
   avatarInit: {color:C.white,fontSize:26,fontWeight:'900'},
-  editOverlay:{position:'absolute',bottom:0,left:0,right:0,height:'35%',
-    borderBottomLeftRadius:AVATAR_SIZE/2,borderBottomRightRadius:AVATAR_SIZE/2,
-    backgroundColor:'rgba(0,0,0,0.42)',alignItems:'center',justifyContent:'flex-end',paddingBottom:6},
-  lvlBadge:   {position:'absolute',top:-2,right:-2,minWidth:22,height:22,borderRadius:11,
-    borderWidth:1.5,alignItems:'center',justifyContent:'center',paddingHorizontal:5},
-  lvlTxt:     {fontSize:9,fontWeight:'900'},
   proBadge:   {position:'absolute',bottom:2,right:-4,paddingHorizontal:5,paddingVertical:2,borderRadius:4,
     backgroundColor:C.navyDark,borderWidth:1,borderColor:C.borderHi},
   proBadgeTxt:{color:C.offWhite,fontSize:6.5,fontWeight:'900',letterSpacing:0.6},
-  // Info column
-  infoCol:    {flex:1,gap:0,paddingTop:2},
+  // Info column — chaque ligne a une hauteur fixe réservée ; paddingRight constant
+  // (que showLevel soit actif ou non) pour que le badge niveau n'empiète jamais
+  // sur le nom et ne fasse varier aucune mise en page au toggle.
+  infoCol:    {flex:1,paddingTop:2,paddingRight:56},
+  nameRow:    {height:24,flexDirection:'row',alignItems:'center',gap:6},
   name:       {color:C.white,fontSize:18,fontWeight:'900',letterSpacing:-0.4,flexShrink:1},
   indBadge:   {paddingHorizontal:6,paddingVertical:2,borderRadius:5,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border,backgroundColor:C.navyMid},
   indTxt:     {color:C.muted,fontSize:7,fontWeight:'800',letterSpacing:0.5},
   streakBadge:{flexDirection:'row',alignItems:'center',gap:2,paddingHorizontal:6,paddingVertical:2,borderRadius:5,borderWidth:StyleSheet.hairlineWidth,borderColor:'rgba(245,200,66,0.28)',backgroundColor:'rgba(245,200,66,0.07)'},
+  subLine:    {height:15,justifyContent:'center'},
   sub:        {color:C.muted,fontSize:10.5,fontWeight:'500'},
-  // Level card (zone niveau depuis GamificationSystem)
-  levelCard:  {borderRadius:14,borderWidth:StyleSheet.hairlineWidth,backgroundColor:'rgba(255,255,255,0.025)',padding:12,gap:0},
-  levelCircle:{width:44,height:44,borderRadius:12,borderWidth:1,alignItems:'center',justifyContent:'center'},
-  levelLbl:   {fontSize:7,fontWeight:'900',letterSpacing:1.2,lineHeight:9},
-  levelNum:   {fontSize:18,fontWeight:'900',letterSpacing:-0.8,lineHeight:20},
-  levelTitle: {color:C.white,fontSize:13,fontWeight:'800',letterSpacing:-0.2},
-  xpCount:    {color:C.muted,fontSize:10,fontWeight:'700'},
-  contribPill:{flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:7,paddingVertical:3,borderRadius:8,backgroundColor:C.goldDim,borderWidth:StyleSheet.hairlineWidth,borderColor:C.goldBd},
-  contribTxt: {color:C.gold,fontSize:9,fontWeight:'700'},
-  xpTrack:    {height:4,borderRadius:2,backgroundColor:C.faint,overflow:'hidden',marginTop:8,marginBottom:6},
-  xpFill:     {height:'100%',borderRadius:2},
-  xpNext:     {color:C.muted,fontSize:9,fontWeight:'600'},
-  // Bio + socials
-  bio:        {color:C.mid,fontSize:12.5,lineHeight:18},
-  bioMore:    {color:C.offWhite,fontSize:11,fontWeight:'700',marginTop:3},
-  socialBtn:  {flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:11,paddingVertical:7,borderRadius:10,overflow:'hidden',borderWidth:StyleSheet.hairlineWidth,borderColor:C.border},
-  socialTxt:  {color:C.offWhite,fontSize:10,fontWeight:'600'},
+  statsRow:   {height:20,flexDirection:'row',alignItems:'center',gap:8},
+  statTxt:    {color:C.muted,fontSize:10.5,fontWeight:'500'},
+  statNum:    {color:C.white,fontSize:10.5,fontWeight:'800'},
+  socialRow:  {flexDirection:'row',alignItems:'center',gap:6,marginLeft:2},
+  socialIcon: {width:20,height:20,borderRadius:10,backgroundColor:C.faint,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border,alignItems:'center',justifyContent:'center'},
+  bioLine:    {height:17,justifyContent:'center',marginTop:2},
+  bio:        {color:C.mid,fontSize:12,lineHeight:16,fontStyle:'italic'},
+  // Niveau discreet — ancré à identRow (loin des icônes du haut), jamais la hauteur ne varie
+  levelAbs:   {position:'absolute',top:0,right:0,flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:7,paddingVertical:3,borderRadius:8,borderWidth:StyleSheet.hairlineWidth},
+  levelAbsTxt:{fontSize:9,fontWeight:'800',letterSpacing:0.3},
 });
 
 // ─── ★ SCORE STRIP ────────────────────────────────────────────────────────────
@@ -497,7 +488,7 @@ const ScoreStrip = memo(function ScoreStrip({
         <Text style={ss.scoreNum}>{fmt(score)}</Text>
         <Text style={ss.scoreLbl}>PTS</Text>
       </View>
-      <View style={{flex:1,gap:5}}>
+      <View style={{flex:1,gap:0}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
           <Text style={ss.levelTxt}>Activité Niv.{level.n}</Text>
           <View style={ss.levelPill}><Text style={ss.levelPillTxt}>{level.label}</Text></View>
@@ -570,7 +561,7 @@ const PortraitCard = memo(({item,rank}:{item:LocalWork;rank?:number}) => {
     </TouchableOpacity>
   );
 });
-const ptc=StyleSheet.create({card:{width:CARD_W,height:CARD_H,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},img:{width:CARD_W,height:CARD_H},badge:{position:'absolute',top:7,left:7,paddingHorizontal:5,paddingVertical:2.5,borderRadius:5,backgroundColor:'rgba(7,12,23,0.72)'},badgeTxt:{color:C.mid,fontSize:7,fontWeight:'800',letterSpacing:0.4},rank:{position:'absolute',bottom:32,right:5,fontSize:44,fontWeight:'900',lineHeight:44,letterSpacing:-3,color:'rgba(255,255,255,0.08)'},meta:{position:'absolute',bottom:7,left:8,right:8,gap:3},title:{color:C.white,fontSize:11,fontWeight:'700',lineHeight:14},stat:{color:C.muted,fontSize:9,fontWeight:'600'}});
+const ptc=StyleSheet.create({card:{width:CARD_W,height:CARD_H,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},img:{width:CARD_W,height:CARD_H},badge:{position:'absolute',top:7,left:7,paddingHorizontal:5,paddingVertical:2.5,borderRadius:5,backgroundColor:'rgba(7,12,23,0.72)'},badgeTxt:{color:C.mid,fontSize:7,fontWeight:'800',letterSpacing:0.4},rank:{position:'absolute',bottom:45,right:5,fontSize:44,fontWeight:'900',lineHeight:44,letterSpacing:-3,color:'rgba(255, 255, 255, 0.55)'},meta:{position:'absolute',bottom:7,left:8,right:8,gap:3},title:{color:C.white,fontSize:11,fontWeight:'700',lineHeight:14},stat:{color:C.muted,fontSize:9,fontWeight:'600'}});
 
 const WorkGridCard=memo(({item,onPress}:{item:LocalWork;onPress:()=>void})=>{const uri=useMemo(()=>resolveImg(item.id,item.image),[item.id,item.image]);return(<TouchableOpacity style={gc.card} onPress={onPress} activeOpacity={0.88}><Image source={{uri}} style={gc.img} resizeMode="cover"/><LinearGradient colors={['transparent','rgba(7,12,23,0.96)']} style={StyleSheet.absoluteFillObject} start={{x:0,y:0.4}} end={{x:0,y:1}}/><View style={gc.badge}><Text style={gc.badgeTxt}>{item.is_original?'ORIG':(item.category??'').slice(0,4).toUpperCase()}</Text></View><View style={gc.meta}>{item.genre?<Text style={gc.genre}>{item.genre.toUpperCase()}</Text>:null}<Text style={gc.title} numberOfLines={2}>{item.title}</Text><View style={{flexDirection:'row',alignItems:'center',gap:5,marginTop:2}}><Ionicons name="heart" size={9} color={C.muted}/><Text style={gc.stat}>{fmt(item.likes??0)}</Text>{item.year>0&&<><Text style={{color:C.muted,fontSize:9}}>·</Text><Text style={gc.stat}>{item.year}</Text></>}</View></View></TouchableOpacity>);});
 const gc=StyleSheet.create({card:{width:GRID_COL,height:GRID_COL*1.5,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},img:{width:'100%',height:'100%',position:'absolute'},badge:{position:'absolute',top:7,left:7,paddingHorizontal:5,paddingVertical:2.5,borderRadius:5,backgroundColor:'rgba(7,12,23,0.72)'},badgeTxt:{color:C.mid,fontSize:7,fontWeight:'800',letterSpacing:0.4},meta:{position:'absolute',bottom:0,left:0,right:0,padding:10,gap:2},genre:{color:C.muted,fontSize:8,fontWeight:'700',letterSpacing:0.8},title:{color:C.white,fontSize:12,fontWeight:'800',lineHeight:16},stat:{color:C.muted,fontSize:9,fontWeight:'600'}});
@@ -585,6 +576,39 @@ const ReelCard=memo(({reel,isHot}:{reel:UserReel;isHot:boolean})=>{const router=
 const rlc=StyleSheet.create({card:{width:REEL_W,height:REEL_H,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},img:{width:REEL_W,height:REEL_H},ph:{width:REEL_W,height:REEL_H,alignItems:'center',justifyContent:'center'},status:{position:'absolute',top:8,left:8,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:7,paddingVertical:3,borderRadius:8,backgroundColor:'rgba(7,12,23,0.72)'},stTxt:{color:C.muted,fontSize:7.5,fontWeight:'700'},mom:{position:'absolute',top:8,right:8,flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:6,paddingVertical:2.5,borderRadius:7,backgroundColor:'rgba(7,12,23,0.82)',borderWidth:StyleSheet.hairlineWidth,borderColor:C.border},momTxt:{color:C.mid,fontSize:7,fontWeight:'800',letterSpacing:0.4},meta:{position:'absolute',bottom:0,left:0,right:0,padding:10,gap:2},title:{color:C.white,fontSize:10.5,fontWeight:'800',lineHeight:13}});
 const ReelGridCard=memo(({reel,isHot,onPress}:{reel:UserReel;isHot:boolean;onPress:()=>void})=>{const thumb=useThumb(reel.video_url,reel.thumbnail_url);const[err,setErr]=useState(false);const cfg=STATUS_CFG[reel.status]??STATUS_CFG.pending;return(<TouchableOpacity style={rgc.card} onPress={onPress} activeOpacity={0.88}>{thumb&&!err?<Image source={{uri:thumb}} style={rgc.img} resizeMode="cover" onError={()=>setErr(true)}/>:<View style={rgc.ph}><LinearGradient colors={[C.navyMid,C.navyLow]} style={StyleSheet.absoluteFillObject}/><Ionicons name="film-outline" size={22} color={C.subtle}/></View>}<LinearGradient colors={['transparent','rgba(7,12,23,0.96)']} style={StyleSheet.absoluteFillObject} start={{x:0,y:0.35}} end={{x:0,y:1}}/><View style={rgc.status}><Ionicons name={cfg.icon} size={9} color={C.mid}/><Text style={rgc.stTxt}>{cfg.label}</Text></View>{isHot&&<View style={rgc.hot}><Ionicons name="flame-outline" size={8} color={C.mid}/></View>}<View style={rgc.meta}><Text style={rgc.title} numberOfLines={2}>{reel.title||'Sans titre'}</Text><View style={{flexDirection:'row',alignItems:'center',gap:6,marginTop:2}}><View style={{flexDirection:'row',alignItems:'center',gap:2}}><Ionicons name="eye-outline" size={8} color={C.muted}/><Text style={rgc.stat}>{fmt(reel.views_count)}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:2}}><Ionicons name="heart-outline" size={8} color={C.muted}/><Text style={rgc.stat}>{fmt(reel.likes_count)}</Text></View></View></View></TouchableOpacity>);});
 const rgc=StyleSheet.create({card:{width:GRID_COL,height:GRID_COL*1.4,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},img:{width:'100%',height:'100%',position:'absolute'},ph:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center'},status:{position:'absolute',top:8,left:8,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:7,paddingVertical:3,borderRadius:8,backgroundColor:'rgba(7,12,23,0.72)'},stTxt:{color:C.muted,fontSize:7.5,fontWeight:'700'},hot:{position:'absolute',top:8,right:8,width:22,height:22,borderRadius:11,backgroundColor:'rgba(7,12,23,0.72)',alignItems:'center',justifyContent:'center'},meta:{position:'absolute',bottom:0,left:0,right:0,padding:10,gap:2},title:{color:C.white,fontSize:11,fontWeight:'800',lineHeight:14},stat:{color:C.muted,fontSize:9,fontWeight:'600'}});
+
+// ─── ★ VELOCE CARD ────────────────────────────────────────────────────────────
+const VeloceCard=memo(function VeloceCard({item}:{item:VeloceItem}){
+  const router=useRouter();const[err,setErr]=useState(false);
+  return(
+    <TouchableOpacity style={{marginRight:10}} onPress={()=>router.push({pathname:'/reel/[id]',params:{id:item.id}} as any)} activeOpacity={0.88}>
+      <View style={vc.card}>
+        {item.thumbnail_url&&!err
+          ?<Image source={{uri:item.thumbnail_url}} style={vc.img} resizeMode="cover" onError={()=>setErr(true)}/>
+          :<View style={vc.ph}><LinearGradient colors={[C.navyMid,C.navyLow]} style={StyleSheet.absoluteFillObject}/><Ionicons name="play-circle-outline" size={22} color={C.subtle}/></View>
+        }
+        <LinearGradient colors={['transparent','rgba(7,12,23,0.94)']} style={StyleSheet.absoluteFillObject} start={{x:0,y:0.4}} end={{x:0,y:1}}/>
+        <View style={vc.meta}>
+          {!!item.genre&&<Text style={vc.genre}>{item.genre.toUpperCase()}</Text>}
+          <Text style={vc.title} numberOfLines={2}>{item.title||'Sans titre'}</Text>
+          <View style={{flexDirection:'row',alignItems:'center',gap:6,marginTop:2}}>
+            <View style={{flexDirection:'row',alignItems:'center',gap:3}}><Ionicons name="heart" size={8} color={C.muted}/><Text style={vc.stat}>{fmt(item.likes_count)}</Text></View>
+            <View style={{flexDirection:'row',alignItems:'center',gap:3}}><Ionicons name="eye-outline" size={8} color={C.muted}/><Text style={vc.stat}>{fmt(item.views_count)}</Text></View>
+          </View>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+const vc=StyleSheet.create({
+  card:{width:REEL_W,height:REEL_H,borderRadius:13,overflow:'hidden',backgroundColor:C.navyMid},
+  img:{width:REEL_W,height:REEL_H},
+  ph:{width:REEL_W,height:REEL_H,alignItems:'center',justifyContent:'center'},
+  genre:{color:C.muted,fontSize:7,fontWeight:'800',letterSpacing:0.8,marginBottom:1},
+  meta:{position:'absolute',bottom:0,left:0,right:0,padding:10,gap:2},
+  title:{color:C.white,fontSize:10.5,fontWeight:'800',lineHeight:13},
+  stat:{color:C.muted,fontSize:8,fontWeight:'600'},
+});
 
 // ─── SEE ALL MODAL ────────────────────────────────────────────────────────────
 interface SeeAllModalProps{visible:boolean;onClose:()=>void;type:ModalType;title:string;icon:keyof typeof Ionicons.glyphMap;works?:LocalWork[];reviews?:ReviewItem[];reels?:UserReel[];hotReelId?:string|null}
@@ -616,13 +640,6 @@ const GenreRowGalaxy=memo(function GenreRowGalaxy({genre,count,max}:{genre:strin
   const rowBg=glow.interpolate({inputRange:[0,1],outputRange:['rgba(255,255,255,0)','rgba(245,200,66,0.09)']});
   return(<TouchableOpacity onPress={handleTap} activeOpacity={0.80}><Animated.View style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:7,paddingHorizontal:8,borderRadius:10,backgroundColor:rowBg}}><Animated.View style={{transform:[{scale:iconScale}]}  }><Ionicons name={icon} size={13} color={color}/></Animated.View><Text style={{width:108,color:C.mid,fontSize:11,fontWeight:'600'}}>{genre}</Text><AnimBar value={count} max={max} color={color}/><Text style={{color:C.muted,fontSize:10,fontWeight:'700',width:22,textAlign:'right'}}>{count}</Text></Animated.View>{detail&&<View style={{paddingLeft:34,paddingRight:8,paddingBottom:6}}><Text style={{color:C.muted,fontSize:9,lineHeight:13}}>{count} film{count>1?'s':''} · {pct}% de ta filmothèque</Text></View>}</TouchableOpacity>);
 });
-const FestivalRowGalaxy=memo(function FestivalRowGalaxy({name,rank,isLast}:{name:string;rank:number;isLast:boolean}){
-  const{fire:fireMeteor,prog:meteorProg,op:meteorOp}=useMeteorTap();const{fire:fireGlow,glow}=useGalaxyTap();const trophyScale=useRef(new Animated.Value(1)).current;
-  const handleTap=()=>{fireMeteor();fireGlow();Animated.sequence([Animated.spring(trophyScale,{toValue:1.3,tension:350,friction:6,useNativeDriver:true}),Animated.spring(trophyScale,{toValue:1,tension:200,friction:8,useNativeDriver:true})]).start();};
-  const rowBg=glow.interpolate({inputRange:[0,1],outputRange:['rgba(255,255,255,0)','rgba(245,200,66,0.10)']});
-  const meteorTx=meteorProg.interpolate({inputRange:[0,1],outputRange:[0,120]});
-  return(<TouchableOpacity onPress={handleTap} activeOpacity={0.80}><Animated.View style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:9,paddingHorizontal:6,borderRadius:9,borderBottomWidth:isLast?0:StyleSheet.hairlineWidth,borderBottomColor:C.border,backgroundColor:rowBg,overflow:'hidden'}}><Animated.View style={{position:'absolute',top:0,bottom:0,left:0,opacity:meteorOp,transform:[{translateX:meteorTx}],justifyContent:'center'}} pointerEvents="none"><LinearGradient colors={['transparent','rgba(245,200,66,0.30)','transparent']} start={{x:0,y:0}} end={{x:1,y:0}} style={{width:80,height:1.5,borderRadius:1}}/></Animated.View><Animated.View style={{width:28,height:28,borderRadius:8,backgroundColor:C.goldDim,borderWidth:StyleSheet.hairlineWidth,borderColor:C.gold,alignItems:'center',justifyContent:'center',transform:[{scale:trophyScale}]}}><Ionicons name="trophy-outline" size={13} color={C.gold}/></Animated.View><Text style={{color:C.offWhite,fontSize:13,fontWeight:'600',flex:1}}>{name}</Text><Text style={{color:C.muted,fontSize:10}}>#{rank+1}</Text></Animated.View></TouchableOpacity>);
-});
 const NotableWorkGalaxy=memo(function NotableWorkGalaxy({w,isLast}:{w:any;isLast:boolean}){
   const{fire,ring,ringOp,glow}=useGalaxyTap();const yearStr=w.year?.slice(-2)??'—';
   const handleTap=()=>{fire();if(w.url)Linking.openURL(w.url).catch(()=>{});};
@@ -640,6 +657,128 @@ const CinemaAccordion=memo(function CinemaAccordion({icon,title,count,badge,defa
   return(<View style={{marginHorizontal:H_PAD,marginBottom:8,borderRadius:14,overflow:'hidden',borderWidth:StyleSheet.hairlineWidth,borderColor:open?C.borderHi:C.border,backgroundColor:C.navyLow}}><TouchableOpacity onPress={toggle} activeOpacity={0.80} style={{flexDirection:'row',alignItems:'center',gap:11,padding:15}}><Animated.View style={{width:34,height:34,borderRadius:11,backgroundColor:iconBg,borderWidth:StyleSheet.hairlineWidth,borderColor:open?C.borderHi:C.border,alignItems:'center',justifyContent:'center'}}><Ionicons name={icon} size={15} color={open?C.white:C.mid}/></Animated.View><Text style={{color:open?C.white:C.offWhite,fontSize:13,fontWeight:'700',flex:1,letterSpacing:-0.2}}>{title}</Text>{!!badge&&<View style={{paddingHorizontal:7,paddingVertical:2,borderRadius:18,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border,backgroundColor:C.faint}}><Text style={{color:C.muted,fontSize:9,fontWeight:'700'}}>{badge}</Text></View>}{count!=null&&<View style={{paddingHorizontal:7,paddingVertical:2,borderRadius:7,backgroundColor:C.faint,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border}}><Text style={{color:C.muted,fontSize:9,fontWeight:'700'}}>{count}</Text></View>}<Animated.View style={{transform:[{rotate:rot.interpolate({inputRange:[0,1],outputRange:['0deg','90deg']})}]}}><Ionicons name="chevron-forward" size={14} color={C.muted}/></Animated.View></TouchableOpacity>{open&&<View style={{borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:C.border,paddingHorizontal:14,paddingTop:14,paddingBottom:16,gap:10}}>{children}</View>}</View>);
 });
 const SkeletonSection=memo(()=>(<View><View style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:H_PAD,paddingTop:20,paddingBottom:12}}><Shimmer w={24} h={24} r={8}/><Shimmer w={120} h={11} r={6}/></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:H_PAD,gap:10}}>{[0,1,2,3].map(i=><Shimmer key={i} w={CARD_W} h={CARD_H} r={12}/>)}</ScrollView></View>));
+
+// ─── GAMIFICATION BADGE (identique à search.tsx) ─────────────────────────────
+const GamificationBadge = memo(function GamificationBadge({
+  profile, earnedCount, onPress,
+}: { profile: GamiProfile; earnedCount: number; onPress: () => void }) {
+  const [si, setSi] = useState(0);
+  const fade  = useRef(new Animated.Value(1)).current;
+  const btnSc = useRef(new Animated.Value(1)).current;
+  const glowOp = useRef(new Animated.Value(0.18)).current;
+  useEffect(() => {
+    const l = Animated.loop(Animated.sequence([
+      Animated.timing(glowOp, { toValue:1.0, duration:1600, easing:Easing.inOut(Easing.ease), useNativeDriver:true }),
+      Animated.timing(glowOp, { toValue:0.18, duration:1600, easing:Easing.inOut(Easing.ease), useNativeDriver:true }),
+    ]));
+    l.start(); return () => l.stop();
+  }, [glowOp]);
+  useEffect(() => {
+    const t = setInterval(() => {
+      Animated.timing(fade, { toValue:0, duration:200, useNativeDriver:true }).start(() => {
+        setSi(i => (i + 1) % SECTIONS.length);
+        Animated.timing(fade, { toValue:1, duration:260, useNativeDriver:true }).start();
+      });
+    }, 3600);
+    return () => clearInterval(t);
+  }, [fade]);
+  const press = () => {
+    hL();
+    Animated.sequence([
+      Animated.timing(btnSc, { toValue:0.94, duration:80, useNativeDriver:true }),
+      Animated.spring(btnSc, { toValue:1, tension:300, friction:8, useNativeDriver:true }),
+    ]).start(onPress);
+  };
+  const sec = SECTIONS[si];
+  const phrase = FOMO[Math.floor((profile.xp + si * 37) % FOMO.length)];
+  const fmtXP = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
+  const glowStyle: any = {
+    position:'absolute', top:-3, bottom:-3, left:-3, right:-3, borderRadius:21,
+    ...(Platform.OS === 'web'
+      ? { boxShadow:'0 0 24px 8px rgba(245,200,66,0.42), 0 0 8px 2px rgba(245,200,66,0.18)' }
+      : { shadowColor:C.gold, shadowOffset:{width:0,height:0}, shadowOpacity:0.82, shadowRadius:16, elevation:8 }),
+  };
+  return (
+    <TouchableOpacity onPress={press} activeOpacity={1} style={{ marginHorizontal:H_PAD, marginBottom:14 }}>
+      <Animated.View style={{ transform:[{ scale:btnSc }] }}>
+        <Animated.View style={[glowStyle, { opacity:glowOp }]} pointerEvents="none"/>
+        <LinearGradient
+          colors={['rgba(245,200,66,0.12)','rgba(13,32,64,0.88)','rgba(4,8,15,0.97)']}
+          start={{ x:0, y:0 }} end={{ x:1, y:1 }}
+          style={{ height:88, borderRadius:18, paddingHorizontal:17, borderWidth:1, borderColor:C.goldBd, flexDirection:'row', alignItems:'center', gap:14 }}
+        >
+          <View style={{ width:46, height:46, borderRadius:14, flexShrink:0, backgroundColor:C.goldDim, borderWidth:1.5, borderColor:C.goldBd, alignItems:'center', justifyContent:'center' }}>
+            <Ionicons name={levelIcon(profile.level)} size={21} color={C.gold}/>
+          </View>
+          <View style={{ flex:1, gap:4 }}>
+            <Animated.View style={{ opacity:fade, flexDirection:'row', alignItems:'center', gap:6 }}>
+              <Ionicons name={sec.icon} size={11} color={C.gold}/>
+              <Text style={{ color:C.gold, fontSize:12, fontWeight:'900', letterSpacing:0.4 }}>{sec.label}</Text>
+              <View style={{ paddingHorizontal:7, paddingVertical:2, borderRadius:7, backgroundColor:C.goldDim, borderWidth:StyleSheet.hairlineWidth, borderColor:C.goldBd }}>
+                <Text style={{ color:C.gold, fontSize:9, fontWeight:'800' }}>NIV.{profile.level}</Text>
+              </View>
+            </Animated.View>
+            <Animated.Text style={{ color:C.muted, fontSize:11, fontStyle:'italic', opacity:fade }} numberOfLines={1}>{phrase}</Animated.Text>
+            <View style={{ height:3, backgroundColor:C.faint, borderRadius:2, overflow:'hidden' }}>
+              <View style={{ height:'100%', borderRadius:2, backgroundColor:C.gold, width:`${profile.pct * 100}%` as any }}/>
+            </View>
+          </View>
+          <View style={{ alignItems:'flex-end', gap:5, flexShrink:0 }}>
+            <View style={{ flexDirection:'row', alignItems:'center', gap:3 }}>
+              <Ionicons name="flash" size={11} color={C.gold}/>
+              <Text style={{ color:C.gold, fontSize:13, fontWeight:'900' }}>{fmtXP(profile.xp)}</Text>
+            </View>
+            {profile.streak_days > 0 && <Text style={{ color:C.gold, fontSize:10, fontWeight:'800' }}>★{profile.streak_days}j</Text>}
+            {earnedCount > 0 && <Text style={{ color:C.muted, fontSize:9, fontWeight:'700' }}>{earnedCount} badges</Text>}
+            <Ionicons name="chevron-forward" size={13} color={C.muted}/>
+          </View>
+        </LinearGradient>
+      </Animated.View>
+    </TouchableOpacity>
+  );
+});
+
+// ─── COSMOS MODAL (défis du jour + XP bar) ───────────────────────────────────
+const CosmosModal = memo(function CosmosModal({
+  visible, onClose, profile, userId, earnedCount, awardXP,
+}: {
+  visible: boolean; onClose: () => void; profile: GamiProfile;
+  userId: string; earnedCount: number; awardXP: (xp: number, reason: string) => void;
+}) {
+  const [burst, setBurst] = useState({ n:0, v:false });
+  const showBurst = (xp: number) => { setBurst({ n:xp, v:true }); setTimeout(() => setBurst(b => ({ ...b, v:false })), 1200); };
+  const daily = useDailyQuests(userId, (xp, questId) => { awardXP(xp, `daily_${questId}`); showBurst(xp); });
+  const handleClaim  = useCallback((questId: string) => { daily.claimDailyQuest(questId); }, [daily]);
+  const handleAction = useCallback((_action: string) => { onClose(); }, [onClose]);
+  return (
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+      <View style={{ flex:1, backgroundColor:'#070C17' }}>
+        <LinearGradient colors={['rgba(245,200,66,0.08)','rgba(7,12,23,0)','rgba(7,12,23,0)']} style={{ position:'absolute', top:0, left:0, right:0, height:220 }} pointerEvents="none"/>
+        <ScrollView contentContainerStyle={{ paddingBottom:60 }}>
+          <View style={{ paddingTop:Platform.OS==='ios'?56:32, paddingHorizontal:H_PAD }}>
+            <TouchableOpacity onPress={onClose} hitSlop={14} style={{ alignSelf:'flex-end', marginBottom:12, padding:8 }}>
+              <Ionicons name="close" size={22} color="rgba(255,255,255,0.5)"/>
+            </TouchableOpacity>
+            <Text style={{ color:'#fff', fontSize:22, fontWeight:'900', letterSpacing:-0.5, marginBottom:4 }}>Galaxie XP</Text>
+            <Text style={{ color:C.gold, fontSize:11, fontWeight:'700', marginBottom:18 }}>{profile.title} · {profile.xp.toLocaleString()} XP</Text>
+            <GamiXPBar profile={profile}/>
+            <View style={{ height:24 }}/>
+            <Text style={{ color:C.muted, fontSize:11, fontWeight:'700', letterSpacing:0.6, marginBottom:10, textTransform:'uppercase' }}>
+              {daily.completedToday} défi{daily.completedToday > 1 ? 's' : ''} réclamé{daily.completedToday > 1 ? 's' : ''} aujourd'hui
+            </Text>
+            <DailyQuestsPanel
+              questsWithStatus={daily.questsWithStatus}
+              completedToday={daily.completedToday}
+              onClaim={handleClaim}
+              onAction={handleAction}
+            />
+          </View>
+        </ScrollView>
+        <XPFloat amount={burst.n} visible={burst.v} onDone={() => {}}/>
+      </View>
+    </Modal>
+  );
+});
 
 // ════════════════════════════════════════════════════════════════════════════
 // ★★★  PROFILE SCREEN
@@ -659,89 +798,92 @@ export default function ProfileScreen() {
   const [fetchError,   setFErr]    = useState(false);
   const [activeTab,    setTab]     = useState<GridTab>(0);
   const [modal,        setModal]   = useState<ModalType|null>(null);
-  const [unreadNotifs, setUnread]  = useState(0);
-  const [streak,       setStreak]  = useState(0);
-  // ★ Gamification réelle depuis GamificationSystem (cinephile_profiles)
-  const [gamiProfile, setGamiProfile] = useState<GamiProfile>(DEFAULT_GAMI);
+  const [streak,         setStreak]       = useState(0);
+  const [followersCount, setFollowersCount] = useState(0);
+  const [likedReels,     setLikedReels]  = useState<VeloceItem[]>([]);
+  const [savedReels,     setSavedReels]  = useState<VeloceItem[]>([]);
+  const [veloceErr,      setVeloceErr]   = useState(false);
+  // ★ Gamification réelle depuis GamificationSystem (profiles)
+  const { profile: gamiProfile, badges: gamiBadges, awardXP } = useGamification(uid ?? '');
+  const [showLevel,     setShowLevel]    = useState(true);
+  const [cosmosVisible, setCosmosVisible] = useState(false);
+  const [levelUp,       setLevelUp]      = useState<{ level: number; title: string } | null>(null);
 
   const { score, level, badges } = useLocalGamification(uid);
-  const isFirstLoad = useRef(false);
-
-  // Charge le profil gamification depuis cinephile_profiles
-  const loadGami = useCallback(async(userId:string)=>{
-    try {
-      const{data}=await supabase.from('cinephile_profiles')
-        .select('xp,level,title,streak_days,contribution_score')
-        .eq('user_id',userId).maybeSingle();
-      if(data){
-        const d=data as any;
-        const lvl=xpToLevel(d.xp??0);
-        setGamiProfile({
-          xp:d.xp??0,
-          level:d.level??lvl.level,
-          title:d.title??TITLES[lvl.level-1],
-          streak_days:d.streak_days??0,
-          xpToNext:lvl.xpToNext,
-          xpInLevel:lvl.xpInLevel,
-          pct:lvl.pct,
-          contribution_score:d.contribution_score??0,
-        });
-      }
-    } catch{}
-  },[]);
-
   useEffect(()=>{
     getDeviceId().then(deviceId=>{
       setUid(deviceId);
-      isFirstLoad.current=true;
       loadAll(deviceId);
-      loadUnread(deviceId);
       loadStreak(deviceId);
-      loadGami(deviceId);
+      loadShowLevel(deviceId);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
 
+  // ★ FIX: Re-fetch profile data every time the screen gains focus
+  // (e.g. after saving in edit.tsx). No isFirstLoad guard — always reload.
   useFocusEffect(useCallback(()=>{
-    if(!uid||!isFirstLoad.current)return;
+    if(!uid)return;
     loadAll(uid);
-    loadUnread(uid);
-    loadGami(uid); // ★ rafraîchit le niveau à chaque retour sur l'onglet
+    loadShowLevel(uid);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[uid]));
-
-  const loadUnread = useCallback(async(userId:string)=>{
-    try{const{count}=await supabase.from('notifications').select('id',{count:'exact',head:true}).eq('user_id',userId).eq('read',false);setUnread(count??0);}catch{}
-  },[]);
 
   const loadStreak = useCallback(async(userId:string)=>{
     try{const{data}=await supabase.from('user_history').select('watched_at').eq('user_id',userId).order('watched_at',{ascending:false}).limit(30);const rows=data??[];if(!rows.length)return;let s=1;for(let i=1;i<rows.length;i++){const g=new Date(rows[i-1].watched_at).getTime()-new Date(rows[i].watched_at).getTime();if(g<=86400000*2)s++;else break;}setStreak(s);}catch{}
   },[]);
 
+  const loadShowLevel = useCallback(async(userId:string)=>{
+    try{
+      // show_level_on_profile n'existe pas encore → lire depuis la pref privée existante, défaut true
+      const{data}=await supabase.from('user_preferences').select('private_profile').eq('user_id',userId).maybeSingle();
+      void data; // colonne show_level_on_profile à ajouter via migration SQL
+      setShowLevel(true);
+    }catch(e){console.error('[profile] lecture show_level_on_profile:',e);}
+  },[]);
+
+  
+
+  // Load all profile data: profile, reels, critiques, favorites, seen items, followers count, liked/saved reels, recommendations
+
   const loadAll = useCallback(async(userId:string)=>{
     if(!userId)return;
     setLoading(true);setFErr(false);
     try{
-      const[profR,reelsR,critiques,favR,seenItems]=await Promise.all([
+      const[profR,reelsR,critiques,favR,seenItems,followersR]=await Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).maybeSingle(),
         supabase.from('reels').select('id,video_url,thumbnail_url,title,genre,duration,status,likes_count,views_count,created_at').eq('user_id',userId).order('created_at',{ascending:false}),
         fetchCritiques(userId),
         supabase.from('user_favorites').select('work_id').eq('user_id',userId),
         fetchSeen(userId),
+        supabase.from('follows').select('follower_id',{count:'exact',head:true}).eq('following_id',userId),
       ]);
       if(profR.data)setProfile(mapProfile(profR.data));
       setReels((reelsR.data??[]).map(mapReel));
       setReviews(critiques);
+      setFollowersCount((followersR as any).count ?? 0);
       const favIds=[...new Set((favR.data??[]).map((r:any)=>Number(r.work_id)).filter(Boolean))];
       const seenIds=[...new Set(seenItems.map(r=>r.workId).filter(Boolean))];
       const allIds=[...new Set([...favIds,...seenIds])];
-      const[favD,seenD]=await Promise.all([
+      const[favD,seenD,likedIdsR,savedIdsR]=await Promise.all([
         favIds.length?supabase.from('works').select(WORK_COLS).in('id',favIds):Promise.resolve({data:[]}),
         seenIds.length?supabase.from('works').select(WORK_COLS).in('id',seenIds):Promise.resolve({data:[]}),
+        supabase.from('user_liked_reels').select('reel_id').eq('user_id',userId).limit(20),
+        supabase.from('user_saved_reels').select('reel_id').eq('user_id',userId).limit(20),
       ]);
       const favWks=((favD.data??[]) as any[]).map(mapWork);
       const seenWks=((seenD.data??[]) as any[]).map(mapWork);
       setFavW(favWks);setWatched(seenWks);
+      setVeloceErr(!!(likedIdsR.error||savedIdsR.error));
+      const likedRIds=(likedIdsR.data??[]).map((r:any)=>String(r.reel_id)).filter(Boolean);
+      const savedRIds=(savedIdsR.data??[]).map((r:any)=>String(r.reel_id)).filter(Boolean);
+      const REEL_V_COLS='id,title,thumbnail_url,video_url,likes_count,views_count,genre';
+      const[lVD,sVD]=await Promise.all([
+        likedRIds.length?supabase.from('reels').select(REEL_V_COLS).in('id',likedRIds):Promise.resolve({data:[]}),
+        savedRIds.length?supabase.from('reels').select(REEL_V_COLS).in('id',savedRIds):Promise.resolve({data:[]}),
+      ]);
+      setLikedReels((lVD.data??[]).map(mapVeloce));
+      setSavedReels((sVD.data??[]).map(mapVeloce));
       const gW:Record<string,number>={};
       favWks.forEach(w=>{if(w.genre)gW[w.genre]=(gW[w.genre]??0)+3;if(w.category)gW[w.category]=(gW[w.category]??0)+1.5;});
       seenWks.forEach(w=>{if(w.genre)gW[w.genre]=(gW[w.genre]??0)+1;});
@@ -767,7 +909,6 @@ export default function ProfileScreen() {
   const avgRating  = useMemo(()=>reviews.length?(reviews.reduce((s,r)=>s+r.rating,0)/reviews.length).toFixed(1):'—',[reviews]);
 
   const nav = useMemo(()=>({
-    notifs:   () => { setUnread(0); router.push('/notifications' as any); },
     settings: () => router.push('/settings' as any),
     admin:    () => router.push('/backoffice/universe-admin' as any),
     avatarEdit: () => router.push('/edit' as any), // ★ avatar tap → edit
@@ -788,19 +929,19 @@ export default function ProfileScreen() {
     if(loading)return<View><SkeletonSection/><SkeletonSection/><SkeletonSection/></View>;
     if(fetchError)return<ErrorState/>;
     return(
-      <View>
-        <SecHead icon="heart-outline" label="Œuvres favorites" count={favWorks.length} onMore={favWorks.length>0?()=>setModal('favorites'):undefined}/>
+      <View style={{marginBottom:80,gap:20}}>
+        <SecHead icon="heart-outline" label="Œuvres favorites" onMore={favWorks.length>0?()=>setModal('favorites'):undefined}/>
         {!favWorks.length?<Empty icon="heart-outline" text="Aucun favori" sub="Sauvegardez des films depuis le catalogue"/>:<HRow c={favWorks.map((f,i)=><PortraitCard key={f.id} item={f} rank={i+1}/>)}/>}
         <Div/>
-        <SecHead icon="create-outline" label="Mes critiques" count={reviews.length} onMore={reviews.length>0?()=>setModal('reviews'):undefined}/>
+        <SecHead icon="create-outline" label="Mes critiques" onMore={reviews.length>0?()=>setModal('reviews'):undefined}/>
         {!reviews.length?<Empty icon="chatbubble-outline" text="Aucune critique"/>:<HRow c={reviews.map((r,i)=><CritCard key={r.id} r={r} rank={i+1} onPress={()=>router.push(`/review/${r.id}` as any)}/>)}/>}
         <Div/>
-        <SecHead icon="eye-outline" label="Œuvres visionnées" count={watched.length} onMore={watched.length>0?()=>setModal('watched'):undefined}/>
+        <SecHead icon="eye-outline" label="Œuvres visionnées" onMore={watched.length>0?()=>setModal('watched'):undefined}/>
         {!watched.length?<Empty icon="film-outline" text="Aucun visionnage"/>:<HRow c={watched.map((f,i)=><PortraitCard key={f.id} item={f} rank={i+1}/>)}/>}
         <Div/>
-        <SecHead icon="shuffle-outline" label="Recommandés pour vous" onMore={recs.length>0?()=>setModal('recs'):undefined}/>
+        {/* <SecHead icon="shuffle-outline" label="Recommandés pour vous" onMore={recs.length>0?()=>setModal('recs'):undefined}/>
         {!recs.length?<Empty icon="planet-outline" text="Regardez des films pour des recs personnalisées"/>:<HRow c={recs.map(f=><PortraitCard key={f.id} item={f}/>)}/>}
-        <View style={{height:110}}/>
+        <View style={{height:110}}/> */}
       </View>
     );
   },[loading,fetchError,favWorks,reviews,watched,recs,router,ErrorState]);
@@ -808,36 +949,33 @@ export default function ProfileScreen() {
   // ─── Tab Cinéma ─────────────────────────────────────────────────────────────
   const renderCinema = useCallback(()=>{
     if(loading)return<View><SkeletonSection/></View>;
-    const roleLabel=ROLE_LABELS[profile.role]??'Cinéaste';
     return(
-      <View style={{marginTop:16}}>
-        <CinemaAccordion icon="person-circle-outline" title="Identité" defaultOpen badge={roleLabel}>
-          <View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
-            {[roleLabel,...profile.specialties].map((s,i)=>(
-              <View key={`sp_${i}`} style={{paddingHorizontal:11,paddingVertical:6,borderRadius:18,borderWidth:StyleSheet.hairlineWidth,borderColor:i===0?C.borderHi:C.border,backgroundColor:i===0?C.subtle:C.faint}}>
-                <Text style={{color:i===0?C.white:C.mid,fontSize:11,fontWeight:i===0?'700':'500'}}>{s}</Text>
-              </View>
-            ))}
-          </View>
-          {!!profile.location&&<View style={{flexDirection:'row',alignItems:'center',gap:7}}><Ionicons name="location-outline" size={12} color={C.muted}/><Text style={{color:C.muted,fontSize:12}}>{profile.location}</Text></View>}
-          {!!profile.equipment&&<View style={{gap:4}}><Text style={{color:C.muted,fontSize:9,fontWeight:'800',letterSpacing:1,textTransform:'uppercase'}}>Équipement</Text><Text style={{color:C.mid,fontSize:12,lineHeight:18}}>{profile.equipment}</Text></View>}
-          {profile.is_industry_contact&&<View style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:9,borderRadius:10,backgroundColor:C.faint,borderWidth:StyleSheet.hairlineWidth,borderColor:C.border}}><Ionicons name="briefcase-outline" size={13} color={C.mid}/><Text style={{color:C.mid,fontSize:12,flex:1}}>Contact professionnel</Text><View style={{paddingHorizontal:7,paddingVertical:2,borderRadius:7,backgroundColor:C.subtle}}><Text style={{color:C.white,fontSize:9,fontWeight:'700'}}>ACTIF</Text></View></View>}
-          {profile.open_to.length>0&&<View style={{gap:7}}><Text style={{color:C.muted,fontSize:9,fontWeight:'800',letterSpacing:1,textTransform:'uppercase'}}>Ouvert à</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{profile.open_to.map(col=>(<View key={col} style={{flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:10,paddingVertical:5,borderRadius:18,borderWidth:StyleSheet.hairlineWidth,borderColor:C.blueDim,backgroundColor:'rgba(90,150,230,0.06)'}}><Ionicons name="checkmark-circle-outline" size={10} color={C.blue}/><Text style={{color:C.blue,fontSize:10,fontWeight:'600'}}>{col}</Text></View>))}</View></View>}
-        </CinemaAccordion>
-        <CinemaAccordion icon="layers-outline" title="Genres explorés" count={genreStats.length}>
-          {genreStats.length===0?<Text style={{color:C.muted,fontSize:12,textAlign:'center',paddingVertical:8}}>Regardez des films pour voir vos genres préférés</Text>:genreStats.map(([genre,count])=><GenreRowGalaxy key={genre} genre={genre} count={count} max={maxGenre}/>)}
-        </CinemaAccordion>
-        <CinemaAccordion icon="star-outline" title="Notes & avis" count={reviews.length}>
-          {reviews.length===0?<Text style={{color:C.muted,fontSize:12,textAlign:'center',paddingVertical:8}}>Aucune critique publiée</Text>:<View style={{gap:4}}>{[5,4,3,2,1].map(s=><StarRatingRowGalaxy key={s} rating={s} count={ratingDist[s]??0} max={maxRating}/>)}<Text style={{color:C.muted,fontSize:10,textAlign:'center',marginTop:6}}>Note moyenne : {avgRating} / 5</Text></View>}
-        </CinemaAccordion>
-        <CinemaAccordion icon="trophy-outline" title="Palmarès & Festivals" count={profile.festivals.length}>
-          {profile.festivals.length===0?<Text style={{color:C.muted,fontSize:12,textAlign:'center',paddingVertical:8}}>Ajoutez vos festivals depuis "Modifier le profil"</Text>:profile.festivals.map((f,i)=><FestivalRowGalaxy key={f} name={f} rank={i} isLast={i===profile.festivals.length-1}/>)}
-        </CinemaAccordion>
-        {profile.notable_works.length>0&&<CinemaAccordion icon="film-outline" title="Œuvres notables" count={profile.notable_works.length}>{profile.notable_works.map((w:any,i:number)=><NotableWorkGalaxy key={w.id??i} w={w} isLast={i===profile.notable_works.length-1}/>)}</CinemaAccordion>}
+      <View style={{marginTop:5}}>
+        <SecHead icon="heart-outline" label="Véloces Favoris" onMore={likedReels.length>0?()=>setModal('likedVeloces'):undefined}/>
+        {veloceErr
+          ?<Empty icon="alert-circle-outline" text="Permissions manquantes" sub="Exécuter fix_rls_liked_saved_reels.sql dans le Dashboard Supabase"/>
+          :likedReels.length===0
+            ?<Empty icon="heart-outline" text="Aucun Véloce aimé" sub="Les Véloces likés apparaissent ici"/>
+            :<HRow pb={8} c={likedReels.map(r=><VeloceCard key={r.id} item={r}/>)}/>
+        }
+        <Div/>
+        <SecHead icon="bookmark-outline" label="Véloces Enregistrés" onMore={savedReels.length>0?()=>setModal('savedVeloces'):undefined}/>
+        {veloceErr
+          ?<Empty icon="alert-circle-outline" text="Permissions manquantes" sub="Exécuter fix_rls_liked_saved_reels.sql dans le Dashboard Supabase"/>
+          :savedReels.length===0
+            ?<Empty icon="bookmark-outline" text="Aucun Véloce enregistré" sub="Les Véloces sauvegardés apparaissent ici"/>
+            :<HRow pb={8} c={savedReels.map(r=><VeloceCard key={r.id} item={r}/>)}/>
+        }
+        {profile.notable_works.length>0&&(
+          <>
+            <Div/>
+            
+          </>
+        )}
         <View style={{height:110}}/>
       </View>
     );
-  },[loading,profile,genreStats,maxGenre,reviews,ratingDist,maxRating,avgRating]);
+  },[loading,profile.notable_works,likedReels,savedReels,veloceErr]);
 
   // ─── Tab Créations ──────────────────────────────────────────────────────────
   const renderCreations = useCallback(()=>{
@@ -864,14 +1002,14 @@ export default function ProfileScreen() {
     );
   },[loading,reels,reelsByCat,hotId,router]);
 
-  const tabs=[{icon:'grid-outline' as const,label:'Films'},{icon:'star-outline' as const,label:'Cinéma'},{icon:'play-circle-outline' as const,label:'Créations'}];
+  const tabs=[{icon:'grid-outline' as const,label:'Films'},{icon:'star-outline' as const,label:'Véloces'},{icon:'play-circle-outline' as const,label:'Créations'}];
 
   return(
     <View style={{flex:1,backgroundColor:C.bg}}>
       <StatusBar style="light"/>
       <GalaxyBackground/>
       <ScrollView showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRef(true);if(uid){loadAll(uid);loadUnread(uid);loadGami(uid);}}} tintColor={C.mid}/>}>
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRef(true);if(uid){loadAll(uid);loadShowLevel(uid);}}} tintColor={C.mid}/>}>
         <SafeAreaView edges={['top']}>
           {/* ★ Header branché sur gamiProfile (GamificationSystem) */}
           <ProfileHeader
@@ -879,17 +1017,36 @@ export default function ProfileScreen() {
             filmCount={watched.length}
             critiqueCount={reviews.length}
             reelCount={reels.length}
+            followersCount={followersCount}
             gamiProfile={gamiProfile}
-            unreadNotifs={unreadNotifs}
+            showLevel={showLevel}
             streak={streak}
             onAvatarEdit={nav.avatarEdit}
             onAdmin={nav.admin}
-            onNotifs={nav.notifs}
             onSettings={nav.settings}
           />
         </SafeAreaView>
 
-     
+        {/* ── Photo obligatoire ── */}
+        {!loading && !profile.avatar_url && (
+          <TouchableOpacity
+            onPress={nav.avatarEdit}
+            activeOpacity={0.82}
+            style={{
+              flexDirection:'row', alignItems:'center', gap:10,
+              marginHorizontal:H_PAD, marginBottom:12, padding:12,
+              borderRadius:14, borderWidth:1.5, borderColor:C.goldBd,
+              backgroundColor:'rgba(245,200,66,0.07)',
+            }}
+          >
+            <Ionicons name="camera-outline" size={18} color={C.gold}/>
+            <View style={{ flex:1 }}>
+              <Text style={{ color:C.gold, fontSize:12, fontWeight:'800', letterSpacing:0.2 }}>Ajoutez une photo de profil</Text>
+              <Text style={{ color:C.muted, fontSize:10, marginTop:1 }}>Votre identité Universe reste incomplète</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={14} color={C.gold}/>
+          </TouchableOpacity>
+        )}
 
         {/* Tabs */}
         <View style={{flexDirection:'row',borderTopWidth:StyleSheet.hairlineWidth,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:C.border,marginTop:10}}>
@@ -916,7 +1073,28 @@ export default function ProfileScreen() {
       <SeeAllModal visible={modal==='reviews'}   onClose={()=>setModal(null)} type="reviews"   title="Mes critiques"     icon="create-outline"      reviews={reviews}/>
       <SeeAllModal visible={modal==='watched'}   onClose={()=>setModal(null)} type="watched"   title="Œuvres visionnées" icon="eye-outline"         works={watched}/>
       <SeeAllModal visible={modal==='recs'}      onClose={()=>setModal(null)} type="recs"      title="Recommandations"   icon="shuffle-outline"     works={recs}/>
-      <SeeAllModal visible={modal==='creations'} onClose={()=>setModal(null)} type="creations" title="Mes créations"     icon="play-circle-outline" reels={reels} hotReelId={hotId}/>
+      <SeeAllModal visible={modal==='creations'}    onClose={()=>setModal(null)} type="creations" title="Mes créations"       icon="play-circle-outline" reels={reels} hotReelId={hotId}/>
+      <SeeAllModal visible={modal==='likedVeloces'} onClose={()=>setModal(null)} type="creations" title="Véloces Favoris"     icon="heart-outline"       reels={likedReels.map(v=>({...v,duration:null,status:'approved' as const,created_at:''}))}/>
+      <SeeAllModal visible={modal==='savedVeloces'} onClose={()=>setModal(null)} type="creations" title="Véloces Enregistrés" icon="bookmark-outline"    reels={savedReels.map(v=>({...v,duration:null,status:'approved' as const,created_at:''}))}/>
+
+      {uid && (
+        <CosmosModal
+          visible={cosmosVisible}
+          onClose={() => setCosmosVisible(false)}
+          profile={gamiProfile}
+          userId={uid}
+          earnedCount={gamiBadges.filter(b => b.earned).length}
+          awardXP={awardXP}
+        />
+      )}
+      {levelUp && (
+        <LevelUpCelebration
+          level={levelUp.level}
+          title={levelUp.title}
+          visible={!!levelUp}
+          onClose={() => setLevelUp(null)}
+        />
+      )}
     </View>
   );
 }

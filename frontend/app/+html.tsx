@@ -4,13 +4,23 @@ import type { PropsWithChildren } from "react";
 
 export default function Root({ children }: PropsWithChildren) {
   return (
-    <html lang="en" style={{ height: "100%" }}>
+    <html lang="en" style={{ width: "100%", height: "100%", overflow: "hidden", background: "#03000A" }}>
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no"
+        />
+        <meta name="theme-color" content="#0D2240" />
+        <link rel="manifest" href="/manifest.json" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+        <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
+        <link rel="icon" href="/icons/favicon.ico" />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "if ('serviceWorker' in navigator && location.protocol === 'https:') { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {})); }",
+          }}
         />
         {/*
           Disable body scrolling on web to make ScrollView components work correctly.
@@ -21,7 +31,8 @@ export default function Root({ children }: PropsWithChildren) {
         <style
           dangerouslySetInnerHTML={{
             __html: `
-              body > div:first-child { position: fixed !important; top: 0; left: 0; right: 0; bottom: 0; }
+              html, body { width: 100%; height: 100%; min-height: 100%; margin: 0; overflow: hidden; background: #03000A; }
+              body > div:first-child { position: fixed !important; inset: 0; width: 100%; height: 100%; overflow: hidden; background: #03000A; }
               [role="tablist"] [role="tab"] * { overflow: visible !important; }
               [role="heading"], [role="heading"] * { overflow: visible !important; }
             `,
@@ -31,6 +42,7 @@ export default function Root({ children }: PropsWithChildren) {
       <body
         style={{
           margin: 0,
+          width: "100%",
           height: "100%",
           overflow: "hidden",
           display: "flex",

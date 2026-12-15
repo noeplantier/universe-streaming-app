@@ -4,7 +4,7 @@ import React, {
     memo, useCallback, useEffect, useMemo, useRef, useState,
   } from 'react';
   import {
-      ActivityIndicator,
+      ActivityIndicator, Alert,
     Animated, FlatList, Keyboard, KeyboardAvoidingView,
     Modal, Platform, Pressable, ScrollView, SectionList,
     StyleSheet, Text, TextInput, TouchableOpacity, View,
@@ -283,10 +283,11 @@ import React, {
   
   async function moderateReel(params:{
     id:string; status:Status; category?:RejCategory|null;
-    reason?:string|null; moderatorId:string;
+    reason?:string|null;
   }): Promise<void> {
     const payload:any = {
-      status:params.status, moderated_by:params.moderatorId,
+      // moderated_by toujours null — colonne uuid FK vers auth.users, aucune session réelle
+      status:params.status, moderated_by: null,
       moderated_at:new Date().toISOString(),
     };
     if (params.status==='rejected') {
@@ -582,7 +583,7 @@ import React, {
     const [muted, setMuted]=useState(true);
     const [acting,setActing]=useState<'approve'|'reject'|null>(null);
   
-    const player=_hook(src||null,setupPlayer);
+    const player=_hook(isActive?(src||null):null,setupPlayer);
     const {isPlaying}=_useEvent(player,'playingChange',{isPlaying:false});
     const cardOp=useRef(new Animated.Value(1)).current;
     const selScale=useRef(new Animated.Value(1)).current;
@@ -623,7 +624,7 @@ import React, {
             style:{width:'100%',height:'100%',objectFit:'cover',borderRadius:14},
           })}
   
-          {!src&&!thumb&&(
+          {!src&&!reel.thumbnail_url&&(
             <View style={rc.noVideo}>
               <Ionicons name="videocam-off-outline" size={28} color={C.muted}/>
               <Text style={{color:C.muted,fontSize:10,marginTop:6}}>Aucune vidéo</Text>
@@ -749,7 +750,11 @@ import React, {
         {activeTab==='approved'&&(
           <View style={rc.approvedRow}>
             <Ionicons name="checkmark-circle" size={13} color={C.green}/>
-            <Text style={rc.approvedTxt}>Visible · validé {fmtDate(reel.moderated_at,true)}</Text>
+            <Text style={[rc.approvedTxt,{flex:1}]}>Visible · validé {fmtDate(reel.moderated_at,true)}</Text>
+            <TouchableOpacity onPress={()=>onReject(reel.id)} activeOpacity={0.80} style={rc.rejSmall}>
+              <Ionicons name="close-circle-outline" size={14} color={C.red}/>
+              <Text style={[rc.approvedTxt,{color:C.red}]}>Rejeter</Text>
+            </TouchableOpacity>
           </View>
         )}
       </Animated.View>
@@ -794,6 +799,7 @@ import React, {
     reapproveTxt: {color:C.green,fontSize:11,fontWeight:'600',flex:1},
     approvedRow:  {flexDirection:'row',alignItems:'center',gap:6,padding:10,paddingTop:4},
     approvedTxt:  {color:C.green,fontSize:11},
+    rejSmall:     {flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:8,paddingVertical:4},
     bg:           {backgroundColor:C.bg},
   });
   
@@ -1232,9 +1238,11 @@ import React, {
             )}
   
             {reel.status==='approved'&&(
-              <TouchableOpacity style={dm.actionBtnRej} onPress={()=>{onReject(reel.id);onClose();}} activeOpacity={0.85}>
+              <TouchableOpacity style={dm.actionBtnRej}
+                onPress={()=>{onClose();setTimeout(()=>onReject(reel.id),160);}}
+                activeOpacity={0.85}>
                 <Ionicons name="close-circle" size={16} color={C.white}/>
-                <Text style={dm.actionTxt}>Rétracter la validation</Text>
+                <Text style={dm.actionTxt}>Rejeter après réflexion</Text>
               </TouchableOpacity>
             )}
           </ScrollView>
@@ -1293,7 +1301,6 @@ import React, {
   function UniverseAdminScreen() {
     const router = useRouter();
   
-    const [moderatorId, setModeratorId] = useState('');
     const [activeTab,   setActiveTab]   = useState<Status>('pending');
     const [reels,       setReels]       = useState<AdminReel[]>([]);
     const [loading,     setLoading]     = useState(false);
@@ -1314,10 +1321,6 @@ import React, {
       return result;
     },[safetyCache]);
   
-    // ── Auth ──────────────────────────────────────────────────────────────────
-    useEffect(()=>{
-      supabase.auth.getUser().then(({data:{user}})=>{ if(user) setModeratorId(user.id); });
-    },[]);
   
     // ── Fetch + counts ────────────────────────────────────────────────────────
     const load = useCallback(async(tab:Status)=>{
@@ -1375,36 +1378,44 @@ import React, {
     },[refreshCounts]);
   
     const handleApprove = useCallback(async(id:string)=>{
-      try{ await moderateReel({id,status:'approved',moderatorId}); removeFromList([id]); }
-      catch(e:any){ console.error(e.message); }
-    },[moderatorId,removeFromList]);
-  
+      try{ await moderateReel({id,status:'approved'}); removeFromList([id]); }
+      catch(e:any){ console.error(e.message); Alert.alert('Validation impossible',e?.message??'Erreur inconnue.'); }
+    },[removeFromList]);
+
     const openRejectModal = useCallback((id:string)=>setRejTarget(id),[]);
-  
+
     const confirmReject = useCallback(async(id:string, cat:RejCategory, reason:string)=>{
       setRejTarget(null);
-      try{ await moderateReel({id,status:'rejected',category:cat,reason,moderatorId}); removeFromList([id]); }
-      catch(e:any){ console.error(e.message); }
-    },[moderatorId,removeFromList]);
-  
+      try{ await moderateReel({id,status:'rejected',category:cat,reason}); removeFromList([id]); }
+      catch(e:any){ console.error(e.message); Alert.alert('Rejet impossible',e?.message??'Erreur inconnue.'); }
+    },[removeFromList]);
+
     const handleReapprove = useCallback(async(id:string)=>{
       if(Platform.OS!=='web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});
-      try{ await moderateReel({id,status:'approved',moderatorId}); removeFromList([id]); }
-      catch(e:any){ console.error(e.message); }
-    },[moderatorId,removeFromList]);
-  
-    // Bulk actions
+      try{ await moderateReel({id,status:'approved'}); removeFromList([id]); }
+      catch(e:any){ console.error(e.message); Alert.alert('Validation impossible',e?.message??'Erreur inconnue.'); }
+    },[removeFromList]);
+
+    // Bulk actions — ne retire de la liste que les ids réellement modérés avec
+    // succès ; sinon un échec total laissait croire l'action faite alors que
+    // les lignes restaient 'pending' en base (UI et DB désynchronisées).
     const handleBulkApprove = useCallback(async()=>{
       const ids=[...selected];
-      await Promise.allSettled(ids.map(id=>moderateReel({id,status:'approved',moderatorId})));
-      removeFromList(ids);
-    },[selected,moderatorId,removeFromList]);
-  
+      const results=await Promise.allSettled(ids.map(id=>moderateReel({id,status:'approved'})));
+      const okIds=ids.filter((_,i)=>results[i].status==='fulfilled');
+      removeFromList(okIds);
+      const failCount=ids.length-okIds.length;
+      if(failCount>0) Alert.alert('Validation partielle',`${failCount} vidéo${failCount>1?'s':''} sur ${ids.length} n'${failCount>1?'ont':'a'} pas pu être validée${failCount>1?'s':''}.`);
+    },[selected,removeFromList]);
+
     const handleBulkReject = useCallback(async()=>{
       const ids=[...selected];
-      await Promise.allSettled(ids.map(id=>moderateReel({id,status:'rejected',category:'other',reason:'Rejet groupé',moderatorId})));
-      removeFromList(ids);
-    },[selected,moderatorId,removeFromList]);
+      const results=await Promise.allSettled(ids.map(id=>moderateReel({id,status:'rejected',category:'other',reason:'Rejet groupé'})));
+      const okIds=ids.filter((_,i)=>results[i].status==='fulfilled');
+      removeFromList(okIds);
+      const failCount=ids.length-okIds.length;
+      if(failCount>0) Alert.alert('Rejet partiel',`${failCount} vidéo${failCount>1?'s':''} sur ${ids.length} n'${failCount>1?'ont':'a'} pas pu être rejetée${failCount>1?'s':''}.`);
+    },[selected,removeFromList]);
   
     const toggleSelect = useCallback((id:string)=>{
       setSelected(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});

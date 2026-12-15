@@ -23,6 +23,7 @@ import { StatusBar }    from 'expo-status-bar';
 import * as Haptics     from 'expo-haptics';
 import { supabase }     from '@/lib/supabase';
 import GalaxyBackground from '@/components/shared/GalaxyBackground';
+import { GlowAccentCard } from '@/components/shared/GlowAccentCard';
 import { getDeviceId }  from '@/services/api';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
@@ -52,9 +53,9 @@ const NCFG: Record<string,NCfg> = {
   follow:             { icon:'person-add',          color:C.green,  filter:'connections', label:'Nouveau follower',route:d=>d.actor_id?`/user/${d.actor_id}`:null },
   connection_request: { icon:'link',                color:C.blue,   filter:'connections', label:'Connexion pro',  route:_=>'/(tabs)/social'              },
   connection_accepted:{ icon:'checkmark-circle',    color:C.green,  filter:'connections', label:'Connexion pro',  route:_=>'/(tabs)/social'              },
-  reel_submitted:     { icon:'cloud-upload',        color:C.mid,    filter:'system',      label:'Soumis',         route:_=>'/profile'                    },
-  reel_approved:      { icon:'checkmark-circle',    color:C.green,  filter:'system',      label:'Reel validé',    route:d=>d.reel_id?`/reel/${d.reel_id}`:'/profile' },
-  reel_rejected:      { icon:'close-circle',        color:C.error,  filter:'system',      label:'Reel rejeté',    route:_=>'/profile'                    },
+  reel_submitted:     { icon:'cloud-upload',        color:C.mid,    filter:'system',      label:'Soumis',         route:_=>'/(tabs)/profile'                    },
+  reel_approved:      { icon:'checkmark-circle',    color:C.green,  filter:'system',      label:'Reel validé',    route:d=>d.reel_id?`/reel/${d.reel_id}`:'/(tabs)/profile' },
+  reel_rejected:      { icon:'close-circle',        color:C.error,  filter:'system',      label:'Reel rejeté',    route:_=>'/(tabs)/profile'                    },
   new_film:           { icon:'film',                color:C.blue,   filter:'films',       label:'Nouveau film',   route:d=>d.film_id?`/film/${d.film_id}`:null },
   mention:            { icon:'at-circle',           color:C.orange, filter:'films',       label:'Mention',        route:_=>'/(tabs)/social'              },
   seen_film:          { icon:'eye',                 color:C.mid,    filter:'films',       label:'Visionnage',     route:d=>d.film_id?`/film/${d.film_id}`:null },
@@ -202,13 +203,19 @@ const NotifCard = memo(function NotifCard({
 
   return (
     <Animated.View style={{transform:[{translateX:slideX}],opacity}}>
-      {/* ★ cardUnread : fond accentué (×2.8), sans point blanc */}
+      {/* ★ cardUnread : fond accentué (×2.8) + glow subtil, sans point blanc */}
       <TouchableOpacity
-        style={[nc.card, !notif.read && nc.cardUnread]}
         onPress={()=>onPress(notif)}
         onLongPress={handleDelete}
         activeOpacity={0.85}
         delayLongPress={500}
+      >
+      <GlowAccentCard
+        accentColor={cfg.color}
+        tier="subtle"
+        active={!notif.read}
+        borderRadius={10}
+        style={[nc.card, !notif.read && nc.cardUnread]}
       >
         {/* Icône / avatar */}
         <View style={nc.iconWrap}>
@@ -237,6 +244,7 @@ const NotifCard = memo(function NotifCard({
           </View>
         </View>
         <Ionicons name="chevron-forward" size={13} color={C.border} style={{alignSelf:'center'}}/>
+      </GlowAccentCard>
       </TouchableOpacity>
     </Animated.View>
   );
