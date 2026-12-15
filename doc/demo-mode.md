@@ -46,7 +46,7 @@ Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été
 | Contrôle | Résultat |
 |---|---|
 | Build web démo (Node 20), code actuel de `main` | Réussi ; ni la clé de test ni la clé de secours codée en dur ne sont dans le bundle |
-| Build web production | **Non relancé** sur le code actuel |
+| Build web production, code actuel de `main` | Réussi ; la clé est bien utilisée en production |
 | `tsc --noEmit` | 170 erreurs au total (code existant) ; aucune dans les fichiers touchés |
 | Connexion | Mauvais code refusé, 5e essai bloqué, bon code accepté, session conservée au rechargement |
 | Navigation locale avec la CSP Netlify | Connexion, accueil, recherche, film, social, profil, édition, notifications, réglages, reel, création |
