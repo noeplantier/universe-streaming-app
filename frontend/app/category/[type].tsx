@@ -1,3 +1,5 @@
+import DemoUnavailable from '@/components/demo/DemoUnavailable';
+import { DEMO_MODE } from '@/lib/demo/config';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, ScrollView, TouchableOpacity, Image,
@@ -41,7 +43,7 @@ function StarRow({ rating }: { rating: number }) {
   );
 }
 
-export default function CategoryScreen() {
+function CategoryScreen() {
   const { type, userId } = useLocalSearchParams<{ type: CategoryType; userId: string }>();
   const router = useRouter();
   const { user } = useAuth();
@@ -218,3 +220,5 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { color: COLORS.textSecondary, fontSize: 15 },
 });
+
+export default DEMO_MODE ? DemoUnavailable : CategoryScreen;

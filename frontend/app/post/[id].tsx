@@ -1,3 +1,5 @@
+import DemoUnavailable from '@/components/demo/DemoUnavailable';
+import { DEMO_MODE } from '@/lib/demo/config';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, Image,
@@ -32,7 +34,7 @@ function timeAgo(dateStr: string): string {
   return `${Math.floor(hrs / 24)}j`;
 }
 
-export default function PostDetailScreen() {
+function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
@@ -237,3 +239,5 @@ const styles = StyleSheet.create({
   sendBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(140,46,186,0.3)', alignItems: 'center', justifyContent: 'center' },
   sendBtnActive: { backgroundColor: COLORS.primary },
 });
+
+export default DEMO_MODE ? DemoUnavailable : PostDetailScreen;

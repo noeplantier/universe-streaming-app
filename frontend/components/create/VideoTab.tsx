@@ -1153,8 +1153,9 @@ const VideoTab = memo(function VideoTab() {
             <View style={s.infoBox}>
               <Ionicons name="shield-checkmark-outline" size={14} color={C.amber}/>
               <Text style={s.infoTxt}>
-                Ta vidéo sera transmise à l'équipe Universe (backoffice) dès soumission.
-                Tu seras notifié de la décision de modération.
+                {DEMO_MODE
+                  ? "Mode démo : l'envoi est simulé, ta vidéo reste dans ton navigateur."
+                  : "Ta vidéo sera transmise à l'équipe Universe (backoffice) dès soumission. Tu seras notifié de la décision de modération."}
               </Text>
             </View>
           )}

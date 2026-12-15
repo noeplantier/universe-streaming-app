@@ -1,5 +1,8 @@
 // lib/supabase.ts
+import './demo/networkGuard';
 import { createClient } from '@supabase/supabase-js';
+import { DEMO_MODE } from './demo/config';
+import { createDemoClient } from './demo/mockSupabase';
 
 // Repli en dur sur la même clé anon publique que .env — sans ça, un build qui
 // ne charge pas .env (ex: Run depuis Xcode directement, sans passer par les
@@ -49,7 +52,7 @@ function makeAuthStorage(): StorageLike {
 // ─────────────────────────────────────────────────────────────────────────────
 // Client Supabase (singleton)
 // ─────────────────────────────────────────────────────────────────────────────
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
+const createRealClient = () => createClient(SUPABASE_URL, SUPABASE_ANON, {
   auth: {
     storage:           makeAuthStorage(),
     persistSession:    true,
@@ -58,6 +61,11 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
   },
  
 });
+
+// En démo, createClient n'est jamais appelé : aucune connexion, aucune requête.
+export const supabase = DEMO_MODE
+  ? (createDemoClient() as unknown as ReturnType<typeof createRealClient>)
+  : createRealClient();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types publics

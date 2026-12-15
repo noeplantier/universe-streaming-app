@@ -7,6 +7,7 @@
 // disponible). Les RLS sont USING (true) → accessible sans JWT.
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabase } from '@/lib/supabase';
+import { DEMO_MODE, DEMO_USER_ID } from '@/lib/demo/config';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -81,6 +82,7 @@ function uuidv4(): string {
  * C'est l'identité unique de l'utilisateur, sans aucun compte.
  */
 export async function getDeviceId(): Promise<string> {
+  if (DEMO_MODE) return DEMO_USER_ID;
   const existing = await _get(DEVICE_KEY);
   if (existing) return existing;
   const id = uuidv4();

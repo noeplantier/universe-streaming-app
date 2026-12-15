@@ -35,6 +35,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import CustomNavBar from '@/components/CustomNavBar';
+import DemoBadge from '@/components/demo/DemoBadge';
+import { DEMO_MODE } from '@/lib/demo/config';
 import { ReelsUIProvider, useReelsUI } from '@/contexts/ReelsUIContext';
 import { PinAuthProvider, usePinAuth } from '@/contexts/PinAuthContext';
 import { PreferencesProvider } from './providers/PreferencesProvider';

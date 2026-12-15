@@ -1,0 +1,75 @@
+# Universe Streaming : mode démo sans coût
+
+## 1. Audit technique
+
+- Le site en ligne répond, mais l'hôte Supabase ne se résout plus en DNS : il ne peut charger aucune donnée.
+- Le bundle en ligne ne contient que la clé `anon` (publique par conception). Aucune clé `service_role` trouvée.
+- Revoir la configuration de sécurité avant toute réactivation de Supabase.
+
+Problèmes antérieurs constatés, non corrigés en production :
+
+- La CSP de `netlify.toml` n'autorise pas `data:` dans `connect-src` : l'envoi d'une vidéo ou d'une image depuis le web échoue probablement avec « Failed to fetch ».
+- `AuthProvider` n'est jamais monté alors que des pages appellent `useAuth()`.
+- `watchlist`, `category`, `post` et `user` importent des fonctions absentes de `services/api.ts`.
+- `.catch()` est appelé sur des requêtes Postgrest dans `services/api.ts`.
+- La vidéo de secours de la fiche film renvoie une erreur 403.
+- Des routes référencées dans les réglages n'existent pas (`/subscription`, `/terms`, `/faq`).
+
+## 2. Dépendances à Supabase
+
+| Zone | Fichiers |
+|---|---|
+| Client | `lib/supabase.ts`, `lib/supabaseReels.ts`, `lib/storage.ts` (non importé) |
+| Services | `services/api.ts`, `services/notifService.ts`, `utils/uploadReel.ts` (non importé) |
+| Écrans | accueil, recherche, social, profil, édition, film, critique, notifications, réglages, back-office |
+| Composants | navigation, menu, barre latérale des reels, recherche, création, social, interactions, gamification |
+
+Fonctions utilisées : tables, vues, RPC, Storage, Realtime, Auth, Edge Function `send-connection-email`.
+Un appel contourne le client : l'envoi XHR vers Storage dans `components/create/VideoTab.tsx`.
+
+## 3. Implémentation
+
+Activation : `EXPO_PUBLIC_DEMO_MODE=true` (lu au moment du build).
+
+- `lib/supabase.ts` remplace le client par un faux client en mémoire ; le vrai n'est pas créé et la clé `anon` n'est pas incluse.
+- `lib/demo/` : configuration, données 100 % fictives, faux client, garde réseau (bloque Supabase, le backend et toute écriture externe).
+- Aucune authentification : un visiteur fictif est utilisé.
+- Les modifications restent dans `sessionStorage` et disparaissent à la fermeture de l'onglet.
+- Badge « Mode démo » sur les écrans.
+- Watchlist, catégorie, post, profil tiers, back-office et routes inconnues affichent « Indisponible en mode démo ».
+
+Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été touchée.
+
+## 4. Validation
+
+| Contrôle | Résultat |
+|---|---|
+| Build web démo (Node 20) | Réussi, clé témoin absente du bundle |
+| Build web production | Réussi, **avant les dernières retouches** ; à relancer |
+| `tsc --noEmit` | 115 erreurs ; dans les fichiers touchés, sur des lignes non modifiées. Pas de comparaison avec l'original ; **non relancé après les dernières retouches** |
+| Navigation locale avec la CSP Netlify | Accueil, recherche, film, social, profil, édition, notifications, réglages, critique, reel, création |
+| Écritures | « J'aime » et envoi de vidéo enregistrés localement, aucune requête Supabase |
+| Garde réseau | POST, PUT et `sendBeacon` externes bloqués |
+| Publication d'une critique | **Non testée** |
+
+## 5. Déploiement Netlify
+
+`netlify.toml` définit déjà `EXPO_PUBLIC_DEMO_MODE = "true"`.
+
+Option A : commit puis push sur la branche que Netlify construit (à vérifier dans Netlify ; le travail est sur `streamingservice`).
+
+```bash
+git add frontend/lib/demo frontend/components/demo frontend/app/+not-found.tsx frontend/lib/supabase.ts frontend/services/api.ts frontend/components/create/VideoTab.tsx frontend/app/_layout.tsx frontend/app/watchlist.tsx 'frontend/app/category/[type].tsx' 'frontend/app/post/[id].tsx' 'frontend/app/user/[id].tsx' 'frontend/app/reel/[id].tsx' frontend/app/backoffice/universe-admin.tsx netlify.toml doc/demo-mode.md
+```
+
+Option B, depuis la racine, avec un compte Netlify connecté (non testée) :
+
+```bash
+npx netlify-cli deploy --build --prod
+```
+
+Après déploiement : vérifier le badge, et qu'aucune requête `supabase` n'apparaît dans l'onglet Réseau.
+
+Retour à la production : mettre `EXPO_PUBLIC_DEMO_MODE` à `"false"` dans `netlify.toml`, puis redéployer.
+
+Ne jamais committer les fichiers `.env`.
