@@ -1,9 +1,26 @@
 // Imite le sous-ensemble de supabase-js utilisé par l'app, entièrement en mémoire.
 // Aucune requête réseau ; les modifications vivent dans sessionStorage.
-import { DEMO_USER_EMAIL, DEMO_USER_ID } from './config';
+import { DEMO_MEMBERS, DEMO_PIN, DEMO_SALT, DEMO_USER_EMAIL, DEMO_USER_ID } from './config';
 import { createSeed, type Db, type Row } from './mockData';
 
-const STORAGE_KEY = 'universe_demo_db_v1';
+const STORAGE_KEY = 'universe_demo_db_v2';
+
+// Mêmes règles que la production : 5 essais, puis blocage de 15 minutes.
+const MAX_ATTEMPTS = 5;
+const LOCK_SECONDS = 15 * 60;
+const SESSION_SECONDS = 7 * 24 * 3600;
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const memberIdOf = (index: number) => `00000000-0000-4000-8000-${String(900 + index).padStart(12, '0')}`;
+const slug = (name: string) => name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+async function sha256(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+const randomToken = () =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, '0')).join('');
 
 const same = (a: any, b: any) => a === b || (a != null && b != null && String(a) === String(b));
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -118,8 +135,13 @@ export function createDemoClient() {
     private counting = false;
     private headOnly = false;
     private cardinality: 'many' | 'single' | 'maybe' = 'many';
+    // Appel RPC : exécuté à l'await (comme supabase-js), son résultat tient lieu de source.
+    private procedure?: () => any;
+    private rows?: Row[];
 
     constructor(private table: string) {}
+
+    useProcedure(run: () => any) { this.procedure = run; return this; }
 
     select(columns = '*', options: { count?: string; head?: boolean } = {}) {
       this.columns = columns;
@@ -199,7 +221,7 @@ export function createDemoClient() {
 
     private execute(): Result {
       if (this.op === 'select') {
-        const source = views[this.table]?.() ?? base(this.table);
+        const source = this.rows ?? views[this.table]?.() ?? base(this.table);
         const rows = source.filter(this.matches);
         rows.sort((a, b) => {
           for (const { column, ascending } of this.orders) {
@@ -256,8 +278,16 @@ export function createDemoClient() {
       onRejected?: ((reason: any) => B | PromiseLike<B>) | null,
     ): Promise<A | B> {
       return Promise.resolve()
-        .then(() => {
-          try { return this.execute(); }
+        .then(async () => {
+          try {
+            if (this.procedure) {
+              const out = await this.procedure();
+              persist();
+              if (out !== undefined && !Array.isArray(out)) return ok(out);
+              this.rows = Array.isArray(out) ? out : [];
+            }
+            return this.execute();
+          }
           catch (e: any) { return fail('DEMO', e?.message ?? 'Erreur du client de démonstration'); }
         })
         .then(onFulfilled, onRejected);
@@ -271,12 +301,73 @@ export function createDemoClient() {
     if (row) row[column] = Math.max(0, (row[column] ?? 0) + delta);
   };
 
-  const procedures: Record<string, (args: any) => void> = {
+  const procedures: Record<string, (args: any) => any> = {
     add_xp:                   a => bump('cinephile_profiles', 'user_id', a.p_user_id, 'xp', a.p_xp),
     increment_critique_likes: a => bump('critiques', 'id', a.cid, 'likes_count', a.delta),
     increment_episode_likes:  a => bump('reels', 'id', a.episode_id, 'likes_count', a.delta),
     increment_likes:          a => bump('community_posts', 'id', a.pid, 'likes_count', 1),
     decrement_likes:          a => bump('community_posts', 'id', a.pid, 'likes_count', -1),
+
+    // Valeurs par défaut de l'app (aucune ligne n'est créée en démo).
+    get_or_create_user_preferences: () => null,
+    get_user_suggestions: a =>
+      base('profiles').filter(p => !same(p.id, a.viewer_id)).map(p => ({
+        device_id: p.id, pseudo: p.display_name || p.username || 'Cinéphile', avatar_url: p.avatar_url,
+        level: 1, xp: 0, followers_count: p.followers_count ?? 0, following_count: 0,
+        works_count: p.films_seen_count ?? 0,
+      })),
+
+    // ── Connexion par PIN : mêmes RPC et mêmes réponses qu'en production ──
+    get_member_salt: a => ({ found: DEMO_MEMBERS.some(m => m === a.p_display_name), salt: DEMO_SALT }),
+
+    authenticate_pin: async a => {
+      const index = DEMO_MEMBERS.findIndex(m => m === a.p_display_name);
+      if (index < 0) return { success: false, error: 'invalid_credentials' };
+
+      const attempts = base('demo_attempts');
+      let record = attempts.find(r => r.member === a.p_display_name);
+      if (!record) attempts.push((record = { member: a.p_display_name, count: 0, lock_until: 0 }));
+      if (record.lock_until > nowSec()) {
+        return { success: false, error: 'account_locked', lockUntil: record.lock_until };
+      }
+
+      if (a.p_pin_hash === await sha256(`${DEMO_PIN}:${DEMO_SALT}`)) {
+        record.count = 0;
+        const token = randomToken();
+        const expiresAt = nowSec() + SESSION_SECONDS;
+        base('demo_sessions').push({
+          token, member_id: memberIdOf(index), display_name: a.p_display_name, expires_at: expiresAt,
+        });
+        // Le profil affiché prend le nom du membre connecté.
+        const me = findById('profiles', DEMO_USER_ID);
+        if (me) Object.assign(me, { display_name: a.p_display_name, username: slug(a.p_display_name) });
+        base('critiques').filter(c => same(c.user_id, DEMO_USER_ID)).forEach(c => { c.author = a.p_display_name; });
+        return {
+          success: true, sessionToken: token, expiresAt,
+          member: { id: memberIdOf(index), displayName: a.p_display_name },
+        };
+      }
+
+      record.count += 1;
+      if (record.count >= MAX_ATTEMPTS) {
+        record.count = 0;
+        record.lock_until = nowSec() + LOCK_SECONDS;
+        return { success: false, error: 'account_locked', lockUntil: record.lock_until };
+      }
+      return { success: false, error: 'invalid_credentials', attemptsLeft: MAX_ATTEMPTS - record.count };
+    },
+
+    verify_session: a => {
+      const found = base('demo_sessions').find(r => r.token === a.p_session_token && r.expires_at > nowSec());
+      return found
+        ? { valid: true, memberId: found.member_id, displayName: found.display_name, expiresAt: found.expires_at }
+        : { valid: false };
+    },
+
+    logout_session: a => {
+      db.demo_sessions = base('demo_sessions').filter(r => r.token !== a.p_session_token);
+      return { success: true };
+    },
   };
 
   const user = {
@@ -291,10 +382,7 @@ export function createDemoClient() {
     from: (table: string) => new Query(table),
 
     rpc(name: string, args: any = {}) {
-      const query = new Query('__rpc__');
-      procedures[name]?.(args);
-      persist();
-      return query;
+      return new Query('__rpc__').useProcedure(() => procedures[name]?.(args));
     },
 
     auth: {

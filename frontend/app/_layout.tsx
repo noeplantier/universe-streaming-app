@@ -388,6 +388,9 @@ function AppInner() {
 
       {/* Overlay anti-screenshot — natif uniquement, jamais rendu sur web */}
       <ScreenshotOverlay visible={screenshotVisible} />
+
+      {/* Indicateur discret : visible aussi sur l'écran de connexion */}
+      {DEMO_MODE && <DemoBadge />}
     </>
   );
 }

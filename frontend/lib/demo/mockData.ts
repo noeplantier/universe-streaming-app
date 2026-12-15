@@ -10,6 +10,8 @@ const BUNNY       = 'https://media.w3.org/2010/05/bunny/trailer.mp4';
 const FLOWER      = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 const JELLYFISH   = 'https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4';
 const SINTEL_HD   = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
+const SINTEL_POSTER = 'https://media.w3.org/2010/05/sintel/poster.png';
+const BUNNY_POSTER  = 'https://media.w3.org/2010/05/bunny/poster.png';
 
 const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
@@ -45,10 +47,10 @@ function work(
 function reel(
   id: number, user_id: string, video_url: string, title: string, genre: string,
   director: string, year: string, synopsis: string, likes: number, views: number,
-  status = 'approved',
+  status = 'approved', thumb?: string,
 ): Row {
   return {
-    id: uid(100 + id), user_id, video_url, thumbnail_url: poster(`reel-${id}`, 720, 1280),
+    id: uid(100 + id), user_id, video_url, thumbnail_url: thumb ?? poster(`reel-${id}`, 720, 1280),
     title, genre, director, year, synopsis, duration: 52, likes_count: likes,
     views_count: views, status, created_at: ago(id * 7),
     rejection_category: null, rejection_reason: null, moderated_at: null, moderated_by: null,
@@ -115,12 +117,12 @@ export function createSeed(): Db {
     ],
 
     reels: [
-      reel(1, CAMILLE, SINTEL,    'Sintel (bande-annonce)',         'Animation',    'Colin Levy',        '2010', 'Blender Foundation, CC BY 3.0.',            842, 12400),
-      reel(2, THEO,    BUNNY,     'Big Buck Bunny (bande-annonce)', 'Animation',    'Sacha Goedegebure', '2008', 'Blender Foundation, CC BY 3.0.',            611, 9800),
+      reel(1, CAMILLE, SINTEL,    'Sintel (bande-annonce)',         'Animation',    'Colin Levy',        '2010', 'Blender Foundation, CC BY 3.0.',            842, 12400, 'approved', SINTEL_POSTER),
+      reel(2, THEO,    BUNNY,     'Big Buck Bunny (bande-annonce)', 'Animation',    'Sacha Goedegebure', '2008', 'Blender Foundation, CC BY 3.0.',            611, 9800, 'approved', BUNNY_POSTER),
       reel(3, INES,    FLOWER,    'Éclosion',                       'Documentaire', 'MDN (CC0)',         '2018', 'Extrait libre utilisé à des fins de démonstration.', 274, 3100),
       reel(4, YANIS,   JELLYFISH, 'Dérive',                         'Expérimental', 'test-videos.co.uk', '2016', 'Extrait de test utilisé à des fins de démonstration.', 198, 2250),
-      reel(5, DEMO_USER_ID, SINTEL_HD, 'Sintel, seconde lecture',   'Fantastique',  'Colin Levy',        '2010', 'Exemple de vidéo publiée par le compte démo (Blender Foundation, CC BY 3.0).', 87, 640),
-      reel(6, DEMO_USER_ID, BUNNY,     'Projet en cours de modération', 'Animation', 'Sacha Goedegebure', '2008', 'Exemple de statut « en attente ».', 0, 3, 'pending'),
+      reel(5, DEMO_USER_ID, SINTEL_HD, 'Sintel, seconde lecture',   'Fantastique',  'Colin Levy',        '2010', 'Exemple de vidéo publiée par le compte démo (Blender Foundation, CC BY 3.0).', 87, 640, 'approved', SINTEL_POSTER),
+      reel(6, DEMO_USER_ID, BUNNY,     'Projet en cours de modération', 'Animation', 'Sacha Goedegebure', '2008', 'Exemple de statut « en attente ».', 0, 3, 'pending', BUNNY_POSTER),
     ],
 
     critiques: [
@@ -162,6 +164,15 @@ export function createSeed(): Db {
     user_favorites: [1, 2, 8, 16].map((work_id, i) => ({ id: uid(600 + i), user_id: DEMO_USER_ID, work_id, created_at: ago(i * 20) })),
     user_history:   [1, 8, 4, 3, 16, 17, 5].map((work_id, i) => ({ id: uid(620 + i), user_id: DEMO_USER_ID, work_id, watched_at: ago(i * 24) })),
     user_preferences: [],
+
+    // Même modèle de données que la production (j'aime / enregistrés / vus / abonnements).
+    user_liked_reels: [1, 3].map((n, i) => ({ id: uid(640 + i), user_id: DEMO_USER_ID, reel_id: uid(100 + n), created_at: ago(5 + i * 9) })),
+    user_saved_reels: [2, 4].map((n, i) => ({ id: uid(650 + i), user_id: DEMO_USER_ID, reel_id: uid(100 + n), created_at: ago(8 + i * 11) })),
+    user_seen_films: [1, 8, 4, 3, 16, 17, 5].map((film_id, i) => ({ id: uid(660 + i), user_id: DEMO_USER_ID, film_id, created_at: ago(i * 24) })),
+    follows: [
+      [DEMO_USER_ID, CAMILLE], [DEMO_USER_ID, INES], [DEMO_USER_ID, THEO],
+      [CAMILLE, DEMO_USER_ID], [YANIS, DEMO_USER_ID], [MARGAUX, CAMILLE],
+    ].map(([follower_id, following_id], i) => ({ id: uid(680 + i), follower_id, following_id, created_at: ago(40 + i * 6) })),
 
     cinephile_profiles: [
       [DEMO_USER_ID, 340, 4], [CAMILLE, 1280, 12], [INES, 990, 9],

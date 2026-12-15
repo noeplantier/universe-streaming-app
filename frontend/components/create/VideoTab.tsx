@@ -57,6 +57,7 @@ import * as ImagePicker  from 'expo-image-picker';
 import * as Haptics      from 'expo-haptics';
 import { supabase, SUPABASE_ANON } from '@/lib/supabase';
 import { getDeviceId }   from '@/services/api';
+import { DEMO_MODE }     from '@/lib/demo/config';
 
 // ─── expo-video-thumbnails : bonus non-bloquant ───────────────────────────────
 let VideoThumbnails: any = null;
@@ -280,6 +281,13 @@ async function uploadXHR(
   path: string, blob: Blob, mime: string,
   onProgress: (p: number) => void,
 ): Promise<void> {
+  // Démo : ce XHR vise directement le Storage de production, hors du client.
+  // Le fichier reste donc dans le navigateur (client simulé).
+  if (DEMO_MODE) {
+    await supabase.storage.from(BUCKET).upload(path, blob, { contentType: mime });
+    onProgress(100);
+    return;
+  }
   // ★ ZERO supabase.auth.* — la clé anon (RLS-protégée côté storage, déjà
   // utilisée avec succès par ComposeModal::uploadImage sur ce même bucket
   // community-images) sert de Bearer, jamais un token de session inexistant.
@@ -1165,8 +1173,12 @@ const VideoTab = memo(function VideoTab() {
             <View style={s.successBox}>
               <Ionicons name="checkmark-circle" size={16} color={C.success}/>
               <View style={{flex:1}}>
-                <Text style={s.successTitle}>Vidéo envoyée au backoffice</Text>
-                <Text style={s.successBody}>Tu seras notifié dès qu'elle sera approuvée et visible dans les Reels.</Text>
+                <Text style={s.successTitle}>{DEMO_MODE ? 'Envoi simulé (mode démo)' : 'Vidéo envoyée au backoffice'}</Text>
+                <Text style={s.successBody}>
+                  {DEMO_MODE
+                    ? "Aucun fichier n'a quitté ton navigateur."
+                    : "Tu seras notifié dès qu'elle sera approuvée et visible dans les Reels."}
+                </Text>
               </View>
             </View>
           )}
