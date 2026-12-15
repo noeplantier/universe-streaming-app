@@ -1,5 +1,3 @@
-import DemoUnavailable from '@/components/demo/DemoUnavailable';
-import { DEMO_MODE } from '@/lib/demo/config';
 import React, {
     memo, useCallback, useEffect, useMemo, useRef, useState,
   } from 'react';
@@ -1578,4 +1576,4 @@ import React, {
     sub:    {color:C.muted,fontSize:11,marginTop:2},
   });
 
-export default DEMO_MODE ? DemoUnavailable : UniverseAdminScreen;
+export default UniverseAdminScreen;

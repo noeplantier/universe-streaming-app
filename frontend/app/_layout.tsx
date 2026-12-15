@@ -39,6 +39,7 @@ import DemoBadge from '@/components/demo/DemoBadge';
 import { DEMO_MODE } from '@/lib/demo/config';
 import { ReelsUIProvider, useReelsUI } from '@/contexts/ReelsUIContext';
 import { PinAuthProvider, usePinAuth } from '@/contexts/PinAuthContext';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { PreferencesProvider } from './providers/PreferencesProvider';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -379,7 +380,7 @@ function AppInner() {
         <Stack.Screen name="notifications"             options={{ animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom' }} />
         <Stack.Screen name="settings"                  options={{ animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom' }} />
         <Stack.Screen name="user/[id]"                 options={{ animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom' }} />
-        <Stack.Screen name="backoffice/universe-admin" options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="backoffice"                options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="+not-found"                options={{ title: 'Page introuvable' }} />
       </Stack>
 
@@ -398,19 +399,34 @@ function AppInner() {
 // ─────────────────────────────────────────────────────────────────────────────
 // RootLayout
 // ─────────────────────────────────────────────────────────────────────────────
+// Démo : le rôle du profil (admin, guest, real) suit le membre qui vient de se connecter,
+// pour que le back-office s'ouvre ou non comme en production.
+function DemoRoleSync() {
+  const { member } = usePinAuth();
+  const { refreshProfile } = useAuth();
+  useEffect(() => {
+    if (member) refreshProfile();
+  }, [member?.id, refreshProfile]);
+  return null;
+}
+
+// AuthProvider doit rester monté : back-office, watchlist, post, category et user
+// lisent le rôle via useAuth() (sans lui, ces pages s'affichent en blanc).
 export default function RootLayout() {
   return (
     <PinAuthProvider>
-      <ReelsUIProvider>
-      <PreferencesProvider>
-        <SafeAreaProvider>
-          <AppInner />
-        </SafeAreaProvider>
-       </PreferencesProvider>
-      </ReelsUIProvider>
+      <AuthProvider>
+        {DEMO_MODE && <DemoRoleSync />}
+        <ReelsUIProvider>
+        <PreferencesProvider>
+          <SafeAreaProvider>
+            <AppInner />
+          </SafeAreaProvider>
+        </PreferencesProvider>
+        </ReelsUIProvider>
+      </AuthProvider>
     </PinAuthProvider>
   );
-  
 }
 
 const lay = StyleSheet.create({
