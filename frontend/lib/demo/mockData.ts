@@ -57,6 +57,72 @@ function reel(
   };
 }
 
+// File de modération du back-office : mêmes colonnes que la table `reels`.
+// Chaque vidéo est associée à sa propre affiche (jamais une image au hasard).
+const THUMB_OF: Record<string, string> = {
+  [SINTEL]: SINTEL_POSTER, [SINTEL_HD]: SINTEL_POSTER, [BUNNY]: BUNNY_POSTER,
+  [FLOWER]: poster('reel-3', 720, 1280), [JELLYFISH]: poster('reel-4', 720, 1280),
+};
+
+type Moderation = { status: 'pending' | 'approved' | 'rejected'; category?: string; reason?: string; hoursAgo?: number };
+
+function queued(
+  id: number, user_id: string, video_url: string, title: string | null, genre: string | null,
+  director: string | null, year: string | null, synopsis: string | null, duration: number,
+  hours: number, moderation: Moderation, likes = 0, views = 0,
+): Row {
+  const decided = moderation.status !== 'pending';
+  return {
+    id: uid(100 + id), user_id, video_url, thumbnail_url: THUMB_OF[video_url],
+    title, genre, director, year, synopsis, duration, likes_count: likes, views_count: views,
+    status: moderation.status, created_at: ago(hours),
+    rejection_category: moderation.category ?? null, rejection_reason: moderation.reason ?? null,
+    moderated_at: decided ? ago(moderation.hoursAgo ?? Math.max(1, hours - 4)) : null,
+    moderated_by: null,
+  };
+}
+
+function moderationQueue(): Row[] {
+  const wait: Moderation = { status: 'pending' };
+  const ok = (hoursAgo?: number): Moderation => ({ status: 'approved', hoursAgo });
+  const no = (category: string, reason: string, hoursAgo: number): Moderation =>
+    ({ status: 'rejected', category, reason, hoursAgo });
+  return [
+    // En attente
+    queued(7,  INES,    FLOWER,    'Les Mains du port',        'Documentaire',  'Inès Tanguy',   '2025', 'Portrait de dockers brestois à l’aube, trois semaines de tournage.', 94,  3,  wait),
+    queued(8,  CAMILLE, SINTEL,    'Nuit blanche à Quimper',   'Drame',         'Camille Morel', '2025', 'Une nuit, deux sœurs et un appel qui n’arrive pas.', 128, 5,  wait),
+    queued(9,  YANIS,   JELLYFISH, 'Marée basse',              'Expérimental',  'Yanis Le Goff', '2024', 'Étude en bleu sur le retrait de la mer, sans dialogue.', 61, 9,  wait),
+    queued(10, THEO,    BUNNY,     'Le Dernier Café',          'Comédie',       'Théo Kerbrat',  '2025', 'Dernier jour d’un bistrot de quartier : le patron refuse de baisser le rideau.', 143, 14, wait),
+    queued(11, MARGAUX, SINTEL_HD, 'Poussière blanche',        'Thriller',      'Margaux Riou',  '2024', 'Un convoyeur transporte de la drogue sans le savoir ; une arme à feu change la donne.', 117, 20, wait),
+    queued(12, YANIS,   FLOWER,    'test',                     null,            null,            null,   null, 12, 26, wait),
+    queued(13, YANIS,   BUNNY,     'Promo vidéo',              'Autre',         null,            null,   'Cliquez ici ! Abonnez-vous, lien en bio, argent facile, gain rapide, buy now.', 31, 31, wait),
+    queued(14, CAMILLE, FLOWER,    'Sans titre',               'Expérimental',  'Camille Morel', '2025', 'Essai de lumière sur un pré.', 48, 48, wait),
+    queued(15, INES,    SINTEL,    'Échos de Sillon',          'Musical',       'Inès Tanguy',   '2025', 'Une compositrice enregistre les bruits d’un chantier naval.', 77, 52, wait),
+    queued(16, THEO,    JELLYFISH, 'La Fabrique de nuages',    'Animation',     'Théo Kerbrat',  '2025', 'Un enfant fabrique des nuages dans l’atelier de son grand-père.', 88, 70, wait),
+    // Validés
+    queued(17, CAMILLE, SINTEL,    'Les Marées hautes (extrait)',        'Drame',           'Camille Morel', '2024', 'L’attente d’un pêcheur sur la jetée, dernier plan du film.', 112, 96,  ok(90),  318, 4100),
+    queued(18, MARGAUX, BUNNY,     'Signal faible (teaser)',             'Science-Fiction', 'Margaux Riou',  '2024', 'Un technicien radio capte une voix que personne ne reconnaît.', 74, 120, ok(112), 204, 2700),
+    queued(19, THEO,    FLOWER,    'Papier carbone (bande-annonce)',     'Thriller',        'Théo Kerbrat',  '2023', 'Un courrier, deux versions, une seule vérité.', 90, 150, ok(140), 176, 2300),
+    queued(20, YANIS,   JELLYFISH, 'Encre et vapeur (extrait)',          'Animation',       'Yanis Le Goff', '2024', 'Une ville dessinée à l’encre, effacée par la pluie.', 58, 190, ok(180), 133, 1800),
+    queued(21, INES,    SINTEL_HD, 'La Dernière Séance (ouverture)',     'Comédie',         'Inès Tanguy',   '2023', 'La cabine de projection d’un cinéma de quartier, la veille de sa fermeture.', 83, 240, ok(230), 97, 1200),
+    queued(22, CAMILLE, BUNNY,     'Lanterne',                           'Documentaire',    'Camille Morel', '2025', 'Un phare, son gardien, une dernière saison.', 66, 300, ok(290), 61, 900),
+    queued(23, MARGAUX, SINTEL,    'Treize minutes',                     'Drame',           'Margaux Riou',  '2022', 'Treize minutes pour décider de partir ou de rester.', 105, 360, ok(350), 45, 640),
+    // Rejetés
+    queued(24, YANIS,   FLOWER,    'video_12',               null,           null,           null,   null, 19, 80,
+      no('quality', 'Titre et synopsis insuffisants : renseignez les métadonnées avant de republier.', 30)),
+    queued(25, THEO,    BUNNY,     'Gagnez de l’argent',     'Autre',        null,           null,   'Cliquez ici, abonnez-vous et lien en bio pour un gain rapide.', 27, 100,
+      no('spam', 'Contenu promotionnel sans rapport avec le cinéma.', 60)),
+    queued(26, MARGAUX, SINTEL_HD, 'Extrait de film',        'Action',       null,           null,   'Séquence tirée d’un long métrage commercial.', 45, 130,
+      no('copyright', 'Extrait d’une œuvre protégée : l’autorisation de l’ayant droit est requise.', 100)),
+    queued(27, INES,    JELLYFISH, 'Plan-séquence 4K',       'Expérimental', 'Inès Tanguy',  '2025', 'Plan-séquence de douze minutes.', 40, 170,
+      no('format', 'Fichier illisible : codec non pris en charge (H.265 10 bits). Exportez en H.264.', 150)),
+    queued(28, CAMILLE, SINTEL,    'Scène de rue',           'Documentaire', 'Camille Morel','2025', 'Captation spontanée dans un marché.', 52, 210,
+      no('privacy', 'Visages identifiables sans autorisation : floutez-les ou obtenez l’accord des personnes filmées.', 200)),
+    queued(29, DEMO_USER_ID, FLOWER, 'Brouillon de montage', 'Expérimental', 'Visiteur démo', '2025', 'Premier jet, son non mixé.', 36, 60,
+      no('quality', 'Son non mixé : republiez une version finale.', 40)),
+  ];
+}
+
 function critique(
   id: number, user_id: string, work_id: number, film_title: string, title: string,
   content: string, rating: number, likes: number, hours: number, author: string,
@@ -84,6 +150,7 @@ export function createSeed(): Db {
   return {
     profiles: [
       profile(DEMO_USER_ID, 'demo', 'Visiteur démo', 5, {
+        role: 'admin',
         bio: 'Compte de démonstration Universe. Toutes les données sont fictives.',
         location: 'Rennes', is_pro: true, followers_count: 128, following_count: 74, films_seen_count: 9,
         specialties: ['Montage', 'Réalisation'], festivals: ['Clermont-Ferrand', 'Annecy'],
@@ -123,6 +190,7 @@ export function createSeed(): Db {
       reel(4, YANIS,   JELLYFISH, 'Dérive',                         'Expérimental', 'test-videos.co.uk', '2016', 'Extrait de test utilisé à des fins de démonstration.', 198, 2250),
       reel(5, DEMO_USER_ID, SINTEL_HD, 'Sintel, seconde lecture',   'Fantastique',  'Colin Levy',        '2010', 'Exemple de vidéo publiée par le compte démo (Blender Foundation, CC BY 3.0).', 87, 640, 'approved', SINTEL_POSTER),
       reel(6, DEMO_USER_ID, BUNNY,     'Projet en cours de modération', 'Animation', 'Sacha Goedegebure', '2008', 'Exemple de statut « en attente ».', 0, 3, 'pending', BUNNY_POSTER),
+      ...moderationQueue(),
     ],
 
     critiques: [

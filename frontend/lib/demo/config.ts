@@ -10,3 +10,8 @@ export const DEMO_USER_EMAIL = 'demo@universe.invalid';
 export const DEMO_PIN = '123456';
 export const DEMO_SALT = 'demo-salt';
 export const DEMO_MEMBERS = ['Chassaing', 'Sharl', 'BSE', 'Enzo', 'Noé', 'Guest', 'Real'] as const;
+
+// Rôle du profil connecté. L'écran de connexion range l'équipe sous « Administrateurs » ;
+// Guest et Real sont des comptes distincts, sans accès au back-office.
+export const demoRoleOf = (member: string): 'admin' | 'guest' | 'real' =>
+  member === 'Guest' ? 'guest' : member === 'Real' ? 'real' : 'admin';

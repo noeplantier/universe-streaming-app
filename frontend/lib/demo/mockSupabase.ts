@@ -1,9 +1,9 @@
 // Imite le sous-ensemble de supabase-js utilisé par l'app, entièrement en mémoire.
 // Aucune requête réseau ; les modifications vivent dans sessionStorage.
-import { DEMO_MEMBERS, DEMO_PIN, DEMO_SALT, DEMO_USER_EMAIL, DEMO_USER_ID } from './config';
+import { DEMO_MEMBERS, DEMO_PIN, DEMO_SALT, DEMO_USER_EMAIL, DEMO_USER_ID, demoRoleOf } from './config';
 import { createSeed, type Db, type Row } from './mockData';
 
-const STORAGE_KEY = 'universe_demo_db_v2';
+const STORAGE_KEY = 'universe_demo_db_v3';
 
 // Pas de blocage après des essais ratés : en démo, il enfermerait dehors les
 // visiteurs qui ne connaissent pas encore le code.
@@ -331,7 +331,7 @@ export function createDemoClient() {
         });
         // Le profil affiché prend le nom du membre connecté.
         const me = findById('profiles', DEMO_USER_ID);
-        if (me) Object.assign(me, { display_name: a.p_display_name, username: slug(a.p_display_name) });
+        if (me) Object.assign(me, { display_name: a.p_display_name, username: slug(a.p_display_name), role: demoRoleOf(a.p_display_name) });
         base('critiques').filter(c => same(c.user_id, DEMO_USER_ID)).forEach(c => { c.author = a.p_display_name; });
         return {
           success: true, sessionToken: token, expiresAt,

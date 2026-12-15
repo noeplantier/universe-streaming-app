@@ -9,7 +9,7 @@
 Problèmes antérieurs constatés, non corrigés en production :
 
 - La CSP de `netlify.toml` n'autorise pas `data:` dans `connect-src` : l'envoi d'une vidéo ou d'une image depuis le web échoue probablement avec « Failed to fetch ».
-- `AuthProvider` n'est jamais monté alors que des pages appellent `useAuth()`.
+- `AuthProvider` n'était plus monté depuis le commit `ff27f5d8` alors que le back-office, `watchlist`, `post`, `category` et `user` appellent `useAuth()` : page blanche, en démo comme en production. Corrigé : il est de nouveau monté à la racine.
 - `watchlist`, `category`, `post` et `user` importent des fonctions absentes de `services/api.ts`.
 - `.catch()` est appelé sur des requêtes Postgrest dans `services/api.ts`.
 - La vidéo de secours de la fiche film renvoie une erreur 403.
@@ -37,7 +37,10 @@ Activation : `EXPO_PUBLIC_DEMO_MODE=true` (lu au moment du build).
 - Les données du visiteur (favoris, vus, vidéos aimées ou enregistrées, abonnements) sont fictives et suivent le même modèle de tables que la production.
 - Les modifications restent dans `sessionStorage` et disparaissent à la fermeture de l'onglet.
 - Badge « Mode démo » sur les écrans.
-- Watchlist, catégorie, post, profil tiers, back-office et routes inconnues affichent « Indisponible en mode démo ».
+- Back-office de modération : même écran qu'en production (compteurs, onglets En attente / Validé / Rejeté, filtres, analyse de sécurité, validation, rejet avec motif, validation groupée). Il lit et écrit la table `reels` du faux client, jamais Supabase.
+- Rôles : l'équipe (Chassaing, Sharl, BSE, Enzo, Noé) a le rôle `admin` et ouvre le back-office ; Guest (`guest`) et Real (`real`) n'y ont pas accès et reviennent à l'accueil, comme en production.
+- Les 29 vidéos de la file de modération (11 en attente, 12 validées, 6 rejetées) sont fictives : elles respectent les colonnes de la table `reels`, mais ne sont pas les œuvres de la base de production. Pour les remplacer, exporter la table depuis le tableau de bord Supabase et la convertir en données de démonstration, en retirant les identifiants, les motifs de rejet et tout ce qui n'est pas public (le dépôt est public).
+- Watchlist, catégorie, post, profil tiers et routes inconnues affichent « Indisponible en mode démo ».
 
 Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été touchée.
 
@@ -52,6 +55,9 @@ Le backend FastAPI n'est pas nécessaire. Aucune donnée de production n'a été
 | Navigation locale avec la CSP Netlify | Connexion, accueil, recherche, film, social, profil, édition, notifications, réglages, reel, création |
 | Écritures | « J'aime » et envoi de vidéo enregistrés localement, aucune requête Supabase ni hors du site |
 | Garde réseau | POST, PUT et `sendBeacon` externes bloqués |
+| Back-office (démo) | Ouverture depuis le profil et par URL directe ; compteurs 11 / 12 / 6 ; validation, rejet avec motif, onglet Rejeté ; état conservé au rechargement ; 0 requête Supabase ; aucune erreur console |
+| Back-office, compte Guest | Redirigé vers l'accueil, sans page blanche |
+| Build production avec `AuthProvider` | Réussi ; la clé est utilisée ; le back-office n'a pas été testé contre la vraie base |
 | Publication d'une critique | **Non testée** |
 
 ## 5. Déploiement Netlify
@@ -72,6 +78,6 @@ npx netlify-cli deploy --build --prod
 
 Après déploiement : vérifier le badge, et qu'aucune requête `supabase` n'apparaît dans l'onglet Réseau.
 
-Retour à la production : mettre `EXPO_PUBLIC_DEMO_MODE` à `"false"` dans `netlify.toml`, puis redéployer.
+Retour à la production (mode live) : mettre `EXPO_PUBLIC_DEMO_MODE` à `"false"` dans `netlify.toml`, puis redéployer. Le faux client n'est alors jamais créé : toutes les pages, back-office compris, lisent et écrivent dans Supabase, ce qui suppose un projet actif. Rien d'autre n'est à défaire.
 
 Ne jamais committer les fichiers `.env`.
